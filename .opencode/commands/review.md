@@ -34,8 +34,9 @@ Vorgehen:
    frontend-feature-architecture und feature-testing.
 
    Runde 1: vollständiger Durchgang, geschlossene Befundliste mit K-/N-IDs.
-   Runde 2–3: ausschließlich diese offenen K-Befunde prüfen und den
-   Korrektur-Diff auf Regressionen — keine neuen MINOR/NIT:
+   Runde 2–3: KEINE Neuerhebung. Prüfe ausschließlich diese offenen
+   K-Befunde und den Korrektur-Diff auf Regressionen in den geänderten
+   Zeilen. Jeder andere Fund ist kein Befund und wird nicht gemeldet:
    <K-Liste aus dem Befund-Kommentar, je ID + Ort + Soll>
 
    Liefere das Urteil OK oder KORREKTUREN; bei KORREKTUREN den
@@ -87,6 +88,12 @@ Vorgehen:
    (`git diff --stat`, gezielte Greps) — der Implementierer meldet, der
    Reviewer urteilt.
 
+   **Der Implementierer meldet keine neuen Befunde.** Taucht beim Prüfen
+   etwas auf, das nicht zum Auftrag gehört, ist es **kein** neuer `K`-Befund
+   — es wird als Follow-up notiert und **nicht** umgesetzt. Grund: Runde 1
+   war die abgeschlossene Erhebung; jede spätere Ausweitung verlängert das
+   Gate endlos.
+
 5. **Erneut reviewen.** Dispatche `architektur-reviewer` mit `Runde <r+1>`
    und der `K`-Liste aus dem Befund-Kommentar (Schritt 2).
    - `OK` → Schritt 6.
@@ -135,6 +142,12 @@ Vorgehen:
 - **Harte Grenze:** 3 Runden **insgesamt**, gezählt am
   `review-findings`-Kommentar des Issues. Danach eskalieren statt endlos
   delegieren. Ein erneuter `/review`-Aufruf beginnt keine neue Zählung.
+- **Runde 1 ist die einzige Erhebung.** Runden 2–3 prüfen nur die offenen
+  `K`-Befunde plus Regressionen im Korrektur-Diff. Neue Funde außerhalb
+  des Prüfauftrags sind **keine** Befunde — auch keine BLOCKER/MAJOR. Sie
+  gehen als Follow-up raus und blockieren nicht.
+- **Trägheit ist ein Ergebnis.** Ein Durchgang ohne neue Befunde ist
+  korrekt und beendet das Gate (mit `OK`, wenn alle `K` erledigt sind).
 - **Nicht blockierend heißt nicht abarbeiten.** MINOR/NIT gehen als
   Follow-up raus und werden in diesem Durchlauf nicht umgesetzt.
 - **Kontext sparen:** Reports zusammenfassen, keine Logdateien in die

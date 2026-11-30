@@ -85,6 +85,31 @@ Sichtbarkeit: <manueller Pfad | Sichtprüfung | entfällt (kein UI-Anteil)> → 
 - `OK` → keine BLOCKER/MAJOR-Befunde, alle Gates grün.
 - `KORREKTUREN` → mindestens ein BLOCKER oder MAJOR, oder ein Gate ist rot.
 
+## Runden (verbindlich)
+
+Ein Review läuft in **maximal 3 Runden**. Runde 1 ist die **Vollerhebung**
+und liefert die geschlossene Befundliste (`K1`, `K2`, … blockierend;
+`N1`, `N2`, … MINOR/NIT).
+
+| Runde | Umfang | Was blockiert |
+|---|---|---|
+| 1 | voller Durchgang über alle 8 Kategorien | alle K-Befunde |
+| 2–3 | **nur** die offenen `K`-Befunde + Regressionen im Korrektur-Diff | nur die K-Befunde aus Runde 1 |
+
+- **Runden 2–3 erheben nicht neu.** Jeder Fund außerhalb der offenen
+  `K`-Liste ist **kein Befund** — er wird nicht nummeriert, nicht
+  bewertet, nicht delegiert. Auch dann nicht, wenn er schwer wiegt. Er
+  geht als Follow-up raus.
+- **Regressionen** (im Korrektur-Diff neu entstandener BLOCKER/MAJOR) sind
+  die einzige Ausnahme: sie erhalten eine `K`-Nummer.
+- **Trägheit ist ein Ergebnis.** Ein Durchgang ohne neuen Befund ist
+  korrekt und beendet das Gate. „Noch etwas gefunden" ist kein Grund für
+  eine weitere Runde.
+- **Nach Runde 3** gibt es kein weiteres Gate: offene `K`-Befunde
+  offenlegen, der Auftraggeber entscheidet. Die Zählung steht am Issue
+  (`<!-- review-findings: runde=<n> … -->`) — ein erneuter Aufruf startet
+  keine neue Zählung.
+
 ## Korrekturauftrag (das, was delegiert wird)
 
 Bei `KORREKTUREN` liefert der Reviewer einen Auftrag, der **ohne Rückfrage

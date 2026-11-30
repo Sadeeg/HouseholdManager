@@ -105,10 +105,15 @@ Ein Feature ist **erst fertig**, wenn **alle sechs** Punkte erfüllt sind:
    (Zählung über den Befund-Kommentar am Issue, nicht pro Aufruf).
    Runde 1 ist die **Vollerhebung** und liefert eine geschlossene
    Befundliste; Runden 2–3 prüfen **nur** die offenen blockierenden
-   Befunde (`K`-Nummern) plus Regressionen im Korrektur-Diff — keine neue
-   NIT-Jagd. MINOR/NIT blockieren nie und werden zu Follow-up-Issues.
+   Befunde (`K`-Nummern) plus Regressionen im Korrektur-Diff. **Runden 2–3
+   erheben nicht neu**: jeder Fund außerhalb der offenen `K`-Liste ist kein
+   Befund, sondern ein Follow-up — auch dann, wenn er schwer wiegt. MINOR/NIT
+   blockieren nie und werden zu Follow-up-Issues.
 5. **Abnahme PASS** — `kritischer-tester` hat adversarial gegen die
-   Akzeptanzkriterien geprüft und `PASS` gemeldet.
+   Akzeptanzkriterien geprüft und `PASS` gemeldet. **Maximal 3 Durchgänge**
+   (Erstdurchgang + zwei Wiederholungen, gezählt am Abnahme-Marker am Issue);
+   Wiederholungen sind **Delta** — nur die offenen Punkte, keine neue
+   Erhebung und keine neuen Befunde.
 6. **Nachbereitung** — Erfahrungen in `docs/erkenntnisse-issue-<n>.md`,
    wiederkehrende Fehler als Regel in `AGENTS.md` oder im zuständigen Skill;
    offene Kleinbefunde als Follow-up-Issues.

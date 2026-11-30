@@ -86,10 +86,20 @@ Für jede Lücke **einen** Test schreiben:
 
 ### 4a. Wiederholung (nur bei Auftrag „Wiederholung")
 
+Die Wiederholung ist ein **Delta zum ersten Durchgang**, kein zweiter
+Durchgang:
+
 - Prüfe **ausschließlich** die im Auftrag genannten ACs/Befunde.
 - Keine neue Abdeckungsmatrix, keine neue Härtungsrunde, keine neuen
-  Befunde außerhalb der Liste — außer sie sind BLOCKER/MAJOR.
-- Neue Tests nur, wenn sie genau diesen Punkt belegen.
+  Befunde außerhalb der Liste. **Ausnahme: keine** — auch ein scheinbar
+  schwerer Fund wird nicht gemeldet. Der erste Durchgang war die
+  Erhebung; er war abgeschlossen.
+- Regression: nur wenn ein **neu hinzugefügter Test** ein zuvor belegtes
+  Verhalten kaputtmacht, ist das ein Befund (mit AC-Bezug).
+- Neue Tests nur, wenn sie genau einen Punkt der Liste belegen.
+- Trägheit ist ein korrektes Ergebnis: ein Punkt, der nicht belegbar ist,
+  bleibt offen und wird gemeldet — es wird nicht „nachgebessert“, um
+  grün zu werden.
 
 ### 5. Adversarial prüfen
 
@@ -130,6 +140,15 @@ Befunde:
   gegen die Architektur vorliegt.
 - Jeder Befund nennt **Ort** (Datei:Zeile oder Testname) und **Beleg**
   (Testname, der fehlschlägt, oder Kommandoausgabe).
+
+## Runden (hart begrenzt)
+
+- **Maximal 3 Durchgänge** (Erstdurchgang + zwei Wiederholungen). Die Zahl
+  wird am Abnahme-Kommentar des Issues gezählt (`<!-- abnahme: … runde=<n> … -->`),
+  nicht pro Aufruf. Ein erneuter `/abnahme`-Aufruf beginnt keine neue
+  Zählung.
+- Nach dem dritten Durchgang: `FAIL` oder `PASS` protokollieren, offene
+  Punkte offenlegen, der Auftraggeber entscheidet. Kein vierter Durchgang.
 
 ## Regeln
 

@@ -91,8 +91,8 @@ Gates: <mvn test → BUILD SUCCESS · npm test → 4 passed · lint → clean ·
 ```
 
 - **OK** nur, wenn keine BLOCKER/MAJOR-Befunde bestehen und alle Gates grün
-  sind. MINOR/NIT blockieren nicht. In Runde 2–3 heißt das: alle `K`
-  erledigt und im Korrektur-Diff keine neue BLOCKER/MAJOR-Regression.
+  sind. MINOR/NIT blockieren nicht. In Runde 2–3 heißt das: alle in Runde 1
+  gefundenen `K` erledigt und im Korrektur-Diff keine Regression.
 - **KORREKTUREN** bei jedem BLOCKER/MAJOR oder rotem Gate.
 
 ### 5. Bei KORREKTUREN: Auftrag liefern, nicht umsetzen
@@ -128,23 +128,34 @@ dem Befund-Kommentar am Issue gezählt. Ohne Angabe: Runde 1.
 - **MINOR/NIT kommen nicht in den Korrekturauftrag.** Sie werden als
   Follow-up benannt und in dieser Runde nicht weiterverfolgt.
 
-### Runde 2–3 — Delta-Prüfung
+### Runde 2–3 — Delta-Prüfung (keine Neuerhebung)
+
+Runde 2 und 3 sind **kein zweiter Durchgang**. Sie prüfen ausschließlich das,
+was Runde 1 gefunden hat:
 
 - Prüfe **nur** die offenen `K`-Befunde aus dem Befund-Kommentar:
   erledigt (mit Beleg) oder offen.
 - Prüfe den Korrektur-Diff (`git diff <letzter geprüfter Commit>`) auf
-  **Regressionen in den geänderten Zeilen**.
-- Neue Befunde nur, wenn sie BLOCKER/MAJOR sind — mit neuer `K`-Nummer.
+  **Regressionen in den geänderten Zeilen**. Nur eine Regression kann in
+  Runde 2–3 ein **neues** `K` werden (ID `K<x>` wie in Runde 1).
+- **Jeder andere Fund in Runde 2–3 ist kein Befund.** Er wird nicht
+  bewertet, nicht nummeriert, nicht gemeldet — allenfalls als eine Zeile
+  „außerhalb des Prüfauftrags" im Bericht. Das gilt auch für
+  scheinbar schwere Funde: Runde 1 war die Erhebung, sie war
+  abgeschlossen.
 - Keine neue Kategorie-Runde, keine neuen MINOR/NIT, keine Vorschläge.
-  Was auffällt und nicht blockiert: im Bericht als „Follow-up" ohne
-  eigene Prüfung.
 - Keine vollständigen Suiten (siehe Schritt 2).
 
-### Grenze
+### Grenze (hart)
 
-Nach Runde 3 gibt es kein weiteres Gate. Offene `K`-Befunde werden im
-Bericht offengelegt; der Auftraggeber entscheidet. Ein `OK` mit offenen
-`K`-Befunden gibt es nicht.
+- **Maximal 3 Runden.** Danach kein weiteres Gate: offene `K`-Befunde im
+  Bericht offenlegen, der Auftraggeber entscheidet. Ein `OK` mit offenen
+  `K`-Befunden gibt es nicht.
+- Ein erneuter Auftrag (`/review`) **beginnt keine neue Zählung** — die
+  Runde wird am Befund-Kommentar des Issues gezählt. Ist Runde 3 bereits
+  gelaufen, endet der Durchlauf mit der Offenlegung.
+- Trägheit ist der Normalfall: eine Runde, die nichts Neues findet, ist
+  ein korrektes Ergebnis — kein Anlass für eine weitere Runde.
 
 ## Regeln
 

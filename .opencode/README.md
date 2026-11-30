@@ -21,8 +21,8 @@ Ein Feature gilt erst als fertig, wenn **beide Gates** bestanden sind
 
 | Gate | Werkzeug | Urteil | Korrigiert |
 |------|----------|--------|-----------|
-| **Architektur-Review** | Agent `architektur-reviewer` · Command `/review` · Skill `code-review-gate` | `OK` / `KORREKTUREN` | Der Reviewer ist **read-only**; er liefert einen ausführbaren **Korrekturauftrag**, den das Command an den Implementierer delegiert. Runde 1 vollständig (geschlossene Befundliste), Runden 2–3 nur offene `K`-Befunde + Regressionen — **max. 3 Runden insgesamt**, gezählt am Befund-Kommentar |
-| **Abnahme (Test)** | Agent `kritischer-tester` · Command `/abnahme` · Skill `feature-testing` | `PASS` / `FAIL` | Der Tester schreibt fehlende Tests selbst (nur Testdateien). Bei `FAIL` genau **eine** Wiederholung, die nur die offenen Punkte prüft |
+| **Architektur-Review** | Agent `architektur-reviewer` · Command `/review` · Skill `code-review-gate` | `OK` / `KORREKTUREN` | Der Reviewer ist **read-only**; er liefert einen ausführbaren **Korrekturauftrag**, den das Command an den Implementierer delegiert. Runde 1 vollständig (geschlossene Befundliste), Runden 2–3 nur offene `K`-Befunde + Regressionen — **max. 3 Runden insgesamt**, gezählt am Befund-Kommentar. Runden 2–3 **erheben nicht neu**: Funde außerhalb der `K`-Liste sind Follow-ups, keine Befunde |
+| **Abnahme (Test)** | Agent `kritischer-tester` · Command `/abnahme` · Skill `feature-testing` | `PASS` / `FAIL` | Der Tester schreibt fehlende Tests selbst (nur Testdateien). Wiederholungen sind **Delta**: nur die offenen Punkte, keine neue Erhebung, keine neuen Befunde — **max. 3 Durchgänge insgesamt**, gezählt am Abnahme-Marker |
 
 ```text
 Implementieren → Tests (feature-testing)
