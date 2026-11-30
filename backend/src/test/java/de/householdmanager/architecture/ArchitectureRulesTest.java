@@ -142,4 +142,30 @@ class ArchitectureRulesTest {
                     .should()
                     .beAnnotatedWith(Autowired.class)
                     .because("Verdrahtung läuft über Konstruktor-Injektion und den Composition Root");
+
+    /**
+     * Ein ausgehender Port wird im ausgehenden Adapter erfüllt — nicht in der
+     * Anwendung und nicht im eingehenden Adapter.
+     *
+     * <p>Die Regel greift für jeden Adapter, der einen Port aus
+     * {@code application.port.out} erfüllt: die Persistenz-Adapter, die
+     * HTTP-Quellen (ICS, Rezeptquelle) und das Planungsmodell (Issue #38).
+     * Sie hält die Richtung der Abhängigkeiten auch dann, wenn ein neuer
+     * ausgehender Adapter dazukommt.
+     */
+    @ArchTest
+    static final ArchRule ausgehende_adapter_liegen_im_ausgehenden_adapter =
+            classes()
+                    .that(new DescribedPredicate<JavaClass>("erfüllt einen ausgehenden Port") {
+                        @Override
+                        public boolean test(JavaClass candidate) {
+                            return candidate.getAllRawInterfaces().stream()
+                                    .anyMatch(port -> port.getPackageName()
+                                            .equals("de.householdmanager.application.port.out"));
+                        }
+                    })
+                    .should()
+                    .resideInAPackage("..adapters.outbound..")
+                    .because("ein ausgehender Port wird im ausgehenden Adapter erfüllt")
+                    .allowEmptyShould(true);
 }

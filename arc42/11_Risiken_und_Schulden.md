@@ -22,6 +22,11 @@
 | R16 | ~~Ein eingehender Telegram-Webhook ist ein öffentlicher Endpunkt~~ — **vermieden**: umgesetzt ist der **Long-Poll** (nur Egress, kein Ingress, kein Zertifikat) | Angriffsfläche ohne Nutzer-Authentifizierung; ungeprüfte Aufrufe | Umgesetzt in `adapters/inbound/telegram/TelegramBotInputAdapter` (ADR 0007, O1). Bei einem späteren Wechsel auf einen Webhook: Prüfung des Telegram-Secrets, Rate-Limit, eigener Endpunkt außerhalb der Nutzer-API | **aktiv** |
 | R17 | Der Long-Poll ist ein **dauerhaft laufender Thread** im Backend-Container | Ein hängender Thread oder eine blockierte Abfrage hält den Shutdown auf; Telegram ist nicht erreichbar | Daemon-Thread, Abbruch beim `ContextClosedEvent`; der Abfragefehler beendet den Lauf nicht, er wartet und versucht es erneut; HTTP-Timeout (10 s) und Abfrageintervall als Puffer | **aktiv** |
 | R18 | Der Wiederholungslauf ist **stündlich**, nicht punktgenau nach dem Fehlschlag | Eine Benachrichtigung kann bis zu knapp einer Stunde später zugestellt werden als vorgesehen | Bewusste Wahl (ADR 0007, O2): ein punktgenauer Versuchszeitpunkt bräuchte einen eigenen Wiederholer im Adapter. Der Versuchszähler bleibt persistent, ein Neustart verliert ihn nicht | **aktiv** |
+| R19 | Das Sprachmodell ist **nichtdeterministisch**, **nicht immer verfügbar** und **kostenpflichtig** | Entwürfe sind nicht reproduzierbar; ohne Modell entsteht kein Entwurf; die Kosten sind ungedeckelt | Die fachliche Entscheidung liegt beim Menschen (Bestätigung, Freigabe); die Regelprüfung ist deterministisch und offline; die Nachbesserung ist auf drei Versuche begrenzt; der Kontext bleibt ohne Modell eingeschränkt bedienbar. **Offen:** Kostenlimit (ADR 0008, O1) | offen |
+| R20 | Rezeptangaben, Hausregeln und der Vorschlagsauftrag **verlassen den Haushalt** an einen Modellanbieter | Datenschutz: Haushaltsdaten werden an Dritte weitergegeben | Entscheidung über Anbieter und Datenumfang steht aus (ADR 0008, O3); der Quelltext wird nie ungeprüft gespeichert; das Modell erhält nur den Vorschlagsauftrag, keine Notizen und keine Vorratsdaten | offen |
+| R21 | Der Abruf einer **vom Mitglied angegebenen URL** geht ins freie Internet | Unerwartete Inhalte, unbrauchbare Vorschläge, ggf. ein ungewollter interner Abruf (SSRF) | Der Abruf endet am Adapter; die Oberfläche prüft und zeigt jede Angabe vor dem Speichern; **Offen:** Zielhost-/Schema-Beschränkung in Runde 3 | offen |
+| R22 | Ein **verpasster Planerzeugungs-Lauf** (Backend-Ausfall, Modell nicht erreichbar) reißt die lückenlose Kette der Planperioden | Die Planperiode bekommt keinen Nachfolger; die Einkaufsliste bleibt auf dem alten Stand | Muster aus ADR 0005: der Fehler wird je Haushalt protokolliert, der Lauf läuft weiter; ein Entwurf entsteht zusätzlich jederzeit von Hand. **Offen:** Nachholregel (ADR 0008, O6) | offen |
+| R23 | Die **Preise und Mengen** sind Quellen- oder Schätzwerte | Die Budgetregel und die Einkaufsliste sind ungenau; der Planwert ist nicht reproduzierbar | Der Schätzwert wird am Rezept gekennzeichnet; das Budget prüft den Planwert, nicht den Nettowert. **Offen:** Währung und Rundung (ADR 0008, O4) | offen |
 
 ## Technische Schulden
 
@@ -42,6 +47,8 @@
 | S13 | Der Freischalt-Code ist **dauerhaft gültig** und mehrfach verwendbar; er ist über die Oberfläche für alle Mitglieder sichtbar | Wer den Code sieht, kann Chats freischalten — auch für fremde Chats | Bewusste Entscheidung des Auftraggebers; die Freischaltung ist auf Mitglieder des Haushalts begrenzt (der Code selbst wird im Chat geprüft, der Chat-Bezug entsteht erst durch die Zuordnung) | **aktiv** |
 | S14 | Die **freischaltende Person** hängt am Code, nicht am Chat: der erste anfordernde Mitglied wird zum Eigentümer aller daraus entstehenden Verbindungen | Wer den Code zuerst anfordert, kann eine andere Person nicht mehr an eigenen Verbindungen beteiligen; ein Code-Wechsel ist nicht vorgesehen | Bewusste Vereinfachung (ADR 0007): sie braucht keine Identität im Telegram-Protokoll und hält die Trennberechtigung eindeutig. Ein späterer Kanal (E-Mail) braucht eine eigene Personenbindung | **aktiv** |
 | S15 | Der Benachrichtigungskontext besitzt **keinen** E2E-Test mit laufendem Telegram-Dienst | Verhalten gegen die echte Bot-API (Rate-Limit, Gruppenrechte, Bot-Rechte im Chat) bleibt ungeprüft | Bewusste Grenze: die Bot-API wird nur in `adapters/outbound/telegram/` angesprochen; ein Test gegen den echten Dienst ist ein eigener, späterer Baustein | offen |
+| S16 | Die Essensplanung ist auf **eine** Quelle, **ein** Modell und **eine** Planperiode je Haushalt geschnitten | Eine zweite Rezeptquelle oder ein zweiter Anbieter braucht neue Adapter und Ports | Bewusste Grenze (ADR 0008); die Ports sind anbieter- und quellenfrei — eine Erweiterung betrifft nur `adapters/outbound/` | offen |
+| S17 | Der Vorratsbestand wächst beim **Abhaken** eines Einkaufsartikels, nicht durch eine eigene Erfassung | Der Bestand weicht von der Realität ab, wenn nicht die abgeholte Menge abgeholt wurde | Bewusste Wahl des Issues (AC44); eine Verbrauchsbuchung gleicht ab. **Offen:** Korrekturregel in Runde 3 | offen |
 
 > **Geprüft und nicht mehr offen:** die zentralisierte Längengrenze
 > (`Household.MAX_NAME_LENGTH`, referenziert von Use Case und JPA-Entity), das
@@ -58,5 +65,10 @@
 > 3. **Offen:** Name der Zugewiesenen: Live-Auflösung über `UserDirectory` je
 >    Request (Verzeichnisabhängigkeit) oder Namens-Snapshot bei Zuweisung.
 > 4. **Offen:** Markdown-Renderer `shared` vs. `features/tasks/ui`.
+> 5. **Offen (Essensplanung):** Anbieter, Client und Kostenlimit des
+>    Sprachmodells; Behandlung der Zugangsdaten und der Betrieb ohne sie;
+>    Datenumfang, der den Haushalt verlässt; Währung und Rundung;
+>    Löschregeln; Zerlegung von Plan und Planentwurf in Tabellen und
+>    Nachholregel für einen verpassten Lauf (ADR 0008, O1–O6).
 
 > **Offen:** Risiken priorisieren und mit dem Auftraggeber durchgehen.

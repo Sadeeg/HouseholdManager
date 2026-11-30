@@ -1,5 +1,6 @@
 package de.householdmanager.config;
 
+import de.householdmanager.adapters.inbound.scheduler.MealPlanDraftJob;
 import de.householdmanager.adapters.inbound.scheduler.NotificationDispatchJob;
 import de.householdmanager.adapters.inbound.scheduler.NotificationRetryJob;
 import de.householdmanager.adapters.inbound.scheduler.WasteSyncJob;
@@ -39,29 +40,38 @@ public class ApplicationConfig implements SchedulingConfigurer {
     private final WasteSyncJob wasteSyncJob;
     private final NotificationDispatchJob notificationDispatchJob;
     private final NotificationRetryJob notificationRetryJob;
+    private final MealPlanDraftJob mealPlanDraftJob;
     private final String cron;
     private final String syncZone;
     private final String dispatchCron;
     private final String retryCron;
     private final String telegramZone;
+    private final String planningCron;
+    private final String planningZone;
 
     public ApplicationConfig(
             WasteSyncJob wasteSyncJob,
             NotificationDispatchJob notificationDispatchJob,
             NotificationRetryJob notificationRetryJob,
+            MealPlanDraftJob mealPlanDraftJob,
             @Value("${householdmanager.waste.sync-cron:0 0 3 * * *}") String cron,
             @Value("${householdmanager.waste.sync-zone:Europe/Berlin}") String syncZone,
             @Value("${householdmanager.telegram.dispatch-cron:0 0 18 * * *}") String dispatchCron,
             @Value("${householdmanager.telegram.retry-cron:0 0 * * * *}") String retryCron,
-            @Value("${householdmanager.telegram.zone:Europe/Berlin}") String telegramZone) {
+            @Value("${householdmanager.telegram.zone:Europe/Berlin}") String telegramZone,
+            @Value("${householdmanager.planning.draft-cron:0 0 4 * * *}") String planningCron,
+            @Value("${householdmanager.planning.zone:Europe/Berlin}") String planningZone) {
         this.wasteSyncJob = wasteSyncJob;
         this.notificationDispatchJob = notificationDispatchJob;
         this.notificationRetryJob = notificationRetryJob;
+        this.mealPlanDraftJob = mealPlanDraftJob;
         this.cron = cron;
         this.syncZone = syncZone;
         this.dispatchCron = dispatchCron;
         this.retryCron = retryCron;
         this.telegramZone = telegramZone;
+        this.planningCron = planningCron;
+        this.planningZone = planningZone;
     }
 
     @Override
@@ -73,5 +83,9 @@ public class ApplicationConfig implements SchedulingConfigurer {
                 notificationDispatchJob::dispatch, new CronTrigger(dispatchCron, ZoneId.of(telegramZone))));
         taskRegistrar.addCronTask(new CronTask(
                 notificationRetryJob::retryFailed, new CronTrigger(retryCron, ZoneId.of(telegramZone))));
+        // Der Tageslauf der Planung: drei Tage vor dem letzten Abend des
+        // aktiven Plans entsteht ein Entwurf (AC14).
+        taskRegistrar.addCronTask(new CronTask(
+                mealPlanDraftJob::createDrafts, new CronTrigger(planningCron, ZoneId.of(planningZone))));
     }
 }

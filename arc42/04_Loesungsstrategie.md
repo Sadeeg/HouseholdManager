@@ -20,6 +20,7 @@ sind in einem Repository enthalten (Modulith mit getrennten Builds).
 | Tageslauf externer Quellen | **Serverseitiger Scheduler** in derselben Anwendung (`@Scheduled`), kein Worker, keine Queue | Eine Deploymenteinheit (ADR 0003); geplanter und sofortiger Lauf teilen einen Use Case | [ADR 0005](../docs/adr/0005-taeglicher-serverlauf-fuer-externe-quellen.md) |
 | ICS-Auswertung | **iCalendar-Bibliothek** `org.mnode.ical4j:ical4j` 4.4.0, ausschließlich im ausgehenden Adapter | Formatwissen (Zeilenfaltung, Maskierung, Zeitzonen) wird nicht im Projekt gepflegt; die Anwendung bleibt frei von Fremdformaten | [ADR 0006](../docs/adr/0006-ical4j-fuer-die-ics-auswertung.md) |
 | Haushaltsbenachrichtigung | **Eigener Fach-Kontext** „Benachrichtigung"; Telegram-Transport nur als Adapter, Müllkalender bleibt read-only | Zustellzustand und Chat-Verwaltung sind eigenes Fachmodell; Kontextgrenzen laufen über In-Ports | [ADR 0007](../docs/adr/0007-telegram-benachrichtigung-als-eigener-kontext.md) |
+| Essensplanung | **Eigener Fach-Kontext** „Essensplanung"; Sprachmodell und Rezeptquelle nur als ausgehende Adapter, das Modell **schlägt vor** | Rezeptbestand, Hausregeln, Plan und Vorrat sind eigenes Fachmodell; die nichtdeterministische Modellleistung bleibt hinter einem Port, die Regelprüfung bleibt deterministisch | [ADR 0008](../docs/adr/0008-essensplanung-als-eigener-kontext.md) |
 
 ## Muster
 
@@ -35,6 +36,7 @@ sind in einem Repository enthalten (Modulith mit getrennten Builds).
 | Zustellvermerk | Versuchszählung und Fehlerzustand liegen **persistent** in der Anwendung, nicht im Adapter — der Adapter kennt nur „gesendet / nicht gesendet" |
 | Fachfehler als eigener Typ | `TelegramDeliveryException` (Zustellfehler, wird wiederholt) und `TelegramProtocolException` (Protokollfehler, wird nicht wiederholt) — die Unterscheidung entscheidet über die Wiederholung |
 | Geheimnis als eigener Typ | `config/TelegramConfig.TelegramToken` statt eines nackten `String`-Bean — verhindert Kollision und Preisgabe über `toString()` |
+| Modell als **Vorschlag**, nicht als Entscheidung | Sprachmodell und Rezeptquelle liegen hinter ausgehenden Ports; die Hausregel-Prüfung bleibt deterministisch in der Anwendung (ADR 0008) |
 
 ## Technologieentscheidungen im Detail
 
@@ -104,6 +106,30 @@ eindeutig bleibt, trägt der **Freischalt-Code** die anfordernde Person: der
 Code entsteht beim ersten Anfordern im Namen eines Mitglieds, und die
 Freischaltung über diesen Code gehört dieser Person. Der Bot sieht nur den
 Code (ADR 0007).
+
+### Warum die Essensplanung ein eigener Kontext ist?
+
+Rezept, Zutat, Hausregel, Planperiode, Entwurf, Einkaufslisten-Eintrag und
+Vorratsbestand sind ein **eigener Fach-Kontext**: keines dieser Begriffe
+gehört zum Haushalt, zur Aufgabe, zum Müllkalender oder zur Benachrichtigung.
+Der Kontext braucht von außen nur die **Mitgliedschaft** — die holt er sich
+über den In-Port des Haushalt-Kontexts (ADR 0003), und er fasst keine fremde
+Tabelle an.
+
+### Warum liefert das Modell nur Vorschläge?
+
+Das Modell ist nichtdeterministisch, nicht immer verfügbar und kostet
+Geld. Deshalb liegt **keine** fachliche Entscheidung bei ihm:
+
+- Die **Prüfung eines Entwurfs gegen die Hausregeln** (Fleisch-, Fisch- und
+  vegetarische Abende, aktive Zeit, Budget, Wiederholungsabstand) ist eine
+  deterministische Regel in der Anwendung — offline testbar, ohne Wartezeit.
+- Das Modell erzeugt den **Vorschlag** und bessert **begrenzt** (höchstens
+  drei Versuche) nach; danach wird der Verstoß benannt.
+- **Jede** Übernahme und **jede** Freigabe bestätigt ein Mensch.
+
+Die Modellkenntnis (Endpunkt, Protokoll, Anbieter) endet am Adapter — der Port
+bleibt anbieterfrei (Muster aus ADR 0006/0007, ADR 0008).
 
 ### Warum der Tageslauf in derselben Anwendung?
 

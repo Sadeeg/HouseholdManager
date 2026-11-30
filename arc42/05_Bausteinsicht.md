@@ -80,6 +80,18 @@ den Code, den Chat-Namen und die Chat-Art und bietet das Trennen an — sie
 sendet **keine** Nachricht an den Bot. Der Code ist damit ein **Anzeige-
 Wert**, kein Formularfeld mit Gültigkeitsprüfung im Browser.
 
+### Frontend: der Bereich „Essensplanung"
+
+Die Essensplanung ist **ein** Feature-Ordner (`features/meal-planning/`) mit
+einer **Bereichsnavigation** und mehreren Ansichten — nicht ein Feature je
+Ansicht. Die Bereichsnavigation ist ein **shared**-Baustein ohne Fachlogik;
+jede Ansicht ist ein eigener lazy geladener Route-Baum mit eigenem
+route-scoped Data-Service (ADR 0002, Muster aus arc42/05).
+
+Die Detailansicht eines Rezepts braucht eine **eigene Route**, weil das
+Rezept aus Entwurf und Plan heraus verlinkt sein muss (ADR 0002 — ein Feature
+je Fach-Kontext, nicht je Bildschirm).
+
 ## Bausteine je Kontext
 
 Die Tabelle nennt die **Art** eines Bausteins und seine Verantwortung —
@@ -178,6 +190,80 @@ Versuchszählung sind Domänenregeln. Sie stehen im Use Case und rechnen mit
 der `Clock`-Bean. Der Telegram-Adapter kennt keine Datumsregel; er sendet
 Text an eine Chat-ID.
 
+### Kontext „Essensplanung"
+
+Der Kontext hat **eigenes Fachmodell, eigene Tabellen und eigene Ports**
+(ADR 0008). Er spricht mit zwei externen Systemen über **ausgehende Ports** —
+das Sprachmodell und die Rezeptquelle — und prüft die Mitgliedschaft über den
+In-Port des Haushalt-Kontexts.
+
+> **Namensvorschlag:** Die folgenden Bausteinnamen und Ports sind die
+> vorgeschlagene Zielstruktur aus Runde 3; die endgültigen Pfade und
+> Klassennamen legt das Issue in Runde 3 fest (Abschnitt „Files").
+
+```text
+                 ┌────────────────────────────────────────────────────┐
+  HTTP-Request ─▶ │ adapters/inbound/rest                            │
+                 │  RecipeController, PlanController,                 │
+                 │  ShoppingListController, PantryController,         │
+                 │  HouseholdRuleController                           │
+                 │  dto/ (Request, Response)                          │
+                 └────────────────────────────────────────────────────┘
+                         │ spricht nur den Port an
+                         ▼
+                 ┌────────────────────────────────────────────────────┐
+                 │ application/port/in                                │
+                 │  RecipeUseCase                                     │
+                 │  PlanDraftUseCase                                  │
+                 │  ActivePlanUseCase                                 │
+                 │  ShoppingListUseCase                               │
+                 │  PantryStockUseCase                                │
+                 │  HouseholdRuleUseCase                              │
+                 │  MealPlanStatisticsUseCase                         │
+                 │ application/usecase                                │
+                 │  …UseCaseImpl (Orchestrierung, Invariante,         │
+                 │  Transaktionsgrenze)                               │
+                 │ application/port/out                               │
+                 │  RecipeRepository, HouseholdRuleRepository,        │
+                 │  MealPlanRepository, ShoppingListRepository,       │
+                 │  PantryStockRepository, RecipeNoteRepository       │
+                 │  PlanningModel   (Vorschlag Plan/Rezept)           │
+                 │  RecipeSourceFeed (Rohtext einer Quell-URL)        │
+                 │  MembershipUseCase (In-Port Haushalt)              │
+                 └────────────────────────────────────────────────────┘
+                         │ implementiert von
+                         ▼
+                 ┌────────────────────────────────────────────────────┐
+                 │ adapters/outbound/persistence                      │
+                 │  …RepositoryAdapter (Fachmodell ↔ JPA)             │
+                 │ adapters/outbound/model                            │
+                 │  PlanningModelAdapter (OpenAI-kompatibel)          │
+                 │ adapters/outbound/recipe                           │
+                 │  RecipeSourceFeedAdapter (Abruf der Quell-URL)     │
+                 │ adapters/inbound/scheduler                         │
+                 │  MealPlanDraftJob (Cron)                           │
+                 └────────────────────────────────────────────────────┘
+```
+
+**Die Grenzen des Kontexts:**
+
+- **Das Modell liefert Vorschläge, keine Entscheidungen.** Der Port
+  `PlanningModel` kennt keine Hausregel, keine Freigabe und keine
+  Persistenz — er kennt nur „Vorschlag erzeugen".
+- **Die Regelprüfung liegt in der Anwendung**, nicht im Modell und nicht im
+  Adapter: die Bewertung eines Entwurfs gegen die Hausregeln (Fleisch-, Fisch-
+  und vegetarische Abende, aktive Zeit, Budget, Wiederholungsabstand) ist
+  eine deterministische Fachregel. Nur der **Vorschlag** und die
+  **Nachbesserung** (bis zu drei Versuche) laufen über den Modell-Port.
+- **Die Rezeptquelle ist ein eigener Port**, getrennt vom Modell: der Abruf
+  liefert Rohtext, das Modell deutet ihn. Ein Fehler der Quelle und ein Fehler
+  des Modells sind zwei verschiedene Fehler.
+- **Externe Aufrufe liegen nie in der schreibenden Transaktion.** Der Vorschlag
+  entsteht zuerst, gespeichert wird danach in einer Transaktion — ein Import
+  ist vollständig oder gar nicht.
+- **Der Port bleibt anbieter- und protokollfrei** (Muster aus ADR 0006/0007):
+  die HTTP-/Anbieterkenntnis endet am Adapter.
+
 ### Muster über alle Contexts
 
 Diese Bausteinarten wiederholen sich je Fach-Kontext. Sie stehen hier
@@ -190,9 +276,9 @@ Diese Bausteinarten wiederholen sich je Fach-Kontext. Sie stehen hier
 | **Repository-Port + Adapter je Aggregat** | `HouseholdRepository` → `HouseholdRepositoryAdapter` | Mapping ausschließlich im Adapter |
 | **Controller je Kontext** | `HouseholdController`, `TaskController`, `MemberController`, `WasteCollectionController` | `api/<resource>`; DTO-Records in `dto/` |
 | **In-Port für Context-Zugriff** | `MembershipUseCase.requireMembership`, `WasteCollectionUseCase.overview`, `WasteCollectionUseCase.collectionsOf` | ein Context greift **nie** auf die Tabellen eines anderen zu (ADR 0003, 0007) |
-| **Scheduler-Adapter** | `WasteSyncJob`, `NotificationDispatchJob`, `NotificationRetryJob` | löst genau einen Use Case aus, enthält keine Fachlogik (ADR 0005, 0007) |
+| **Scheduler-Adapter** | `WasteSyncJob`, `NotificationDispatchJob`, `NotificationRetryJob`, `MealPlanDraftJob` | löst genau einen Use Case aus, enthält keine Fachlogik (ADR 0005, 0007, 0008) |
 | **Workspace-Auswahl** | `WorkspaceUseCase`, `WorkspaceSelectionRepository` | app-weit in `core/workspace`; Auswahl wird je Person gemerkt (ADR 0004) |
-| **Feature-Ordner je Kontext** | `features/households/`, `features/tasks/`, `features/waste/` | `routes.ts`; route-scoped Data-Services |
+| **Feature-Ordner je Kontext** | `features/households/`, `features/tasks/`, `features/waste/`, `features/meal-planning/` | `routes.ts`; route-scoped Data-Services |
 | **core-Bausteine** | `core/workspace/`, `core/users/` | app-weit, eine Instanz (`providedIn: 'root'`) |
 | **shared-Komponenten** | `shared/components/user-picker`, `page-header` | fachneutral, ohne Fachlogik |
 | **Fremdprotokoll im Adapter** | `IcsWasteCalendarFeed` (ICS), `TelegramBotAdapter` (Bot-API) | der Port bleibt protokoll- und bibliotheksfrei (ADR 0006, 0007) |
@@ -210,6 +296,25 @@ Diese Bausteinarten wiederholen sich je Fach-Kontext. Sie stehen hier
 | `telegram_activation_code` | Benachrichtigung | je Haushalt **eine** Zeile: der Code (UNIQUE) und die Person, die ihn angefordert hat — die freischaltende Person der daraus entstehenden Verbindungen |
 | `telegram_chat` | Benachrichtigung | je Haushalt viele Chats; je Chat genau eine freischaltende Person; UNIQUE über (household_id, chat_id) |
 | `notification_delivery` | Benachrichtigung | Zustellvermerk je Nachricht; trägt die Versuchszählung |
+| `recipe`, `recipe_ingredient` | Essensplanung | Rezept und seine Zutaten; je Haushalt; das Rezept trägt seine Quell-URL |
+| `household_rule` | Essensplanung | je Haushalt **eine** Zeile je Regelart; eine Regelart ohne Wert wirkt nicht |
+| `meal_plan`, `meal_plan_entry` | Essensplanung | Planperiode (die sieben Abende) und ihre Gerichte; die Periode trägt ihren Zustand (Entwurf / aktiv / verworfen) |
+| `shopping_list_item` | Essensplanung | Artikel der Einkaufsliste; Herkunft (aus dem Plan oder eigener Eintrag) am Datensatz |
+| `pantry_stock`, `pantry_consumption` | Essensplanung | Vorratsbestand je Artikel und die Verbrauchsbuchungen; beide je Haushalt |
+| `recipe_note` | Essensplanung | Notiz eines Mitglieds zu einem Gericht — nie am Rezept, sonst änderte eine Notiz das Rezept |
+
+> **Tabellennamen sind ein Vorschlag** (Issue #38, Runde 3 legt die
+> Migrationen fest). Fest steht: **je Haushalt**, neue `V`-Migrationen ab der
+> nächsten freien Nummer (`V7`), keine Änderung bestehender `V`-Dateien.
+
+**Planperioden als Kette, Verlauf für die Wiederholungsregel.** Die
+Planperioden eines Haushalts bilden eine **lückenlose Kette** zu je sieben
+Abenden: die Periode beginnt am Abend nach dem letzten Abend der Vorgängerin.
+Die **Historie** (abgeschlossene Perioden mit ihren Gerichten) ist die
+Grundlage der Wiederholungsregel („kein Gericht 2× in N Wochen") und der
+Auswertung. Je Entwurf gilt der Regelbestand **zum Erzeugungszeitpunkt** —
+ein später geänderter Hausregelbestand wirkt erst auf neu erzeugte Entwürfe;
+der Entwurf trägt sein Prüfergebnis unverändert mit.
 
 **Fachliche Konstanten im `domain`:** `Household.MAX_NAME_LENGTH`,
 `WasteCalendar.SYNC_WINDOW_DAYS` (42) und `WasteCalendar.MAX_URL_LENGTH` (500).

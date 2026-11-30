@@ -1,0 +1,246 @@
+// Gemeinsame Stile des Features „Essensplanung".
+//
+// Nur Tokens der Design-DNA (`var(--hm-…)`), keine Hex-Literale. Dark Mode
+// ist Standard; Linien statt Schatten, Radius 4px. Zahlen in Monospace mit
+// tabellarischen Ziffern.
+//
+// Die Umbruchregel steht bewusst am Ende der Datei — sonst gewinnen die
+// Basisregeln (siehe Design-DNA).
+
+// --- Flächen und Raster -----------------------------------------------------
+
+.mp-card {
+  background: var(--hm-surface);
+  border: 1px solid var(--hm-border);
+  border-radius: var(--hm-radius);
+  padding: var(--hm-space-4);
+}
+
+.mp-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hm-space-3);
+}
+
+.mp-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hm-space-4);
+}
+
+.mp-row {
+  display: flex;
+  align-items: center;
+  gap: var(--hm-space-3);
+  flex-wrap: wrap;
+}
+
+.mp-actions {
+  display: flex;
+  gap: var(--hm-space-2);
+  flex-wrap: wrap;
+}
+
+.mp-section-title {
+  font-size: var(--hm-text-lg);
+  font-weight: 600;
+}
+
+// --- Bereichsnavigation -----------------------------------------------------
+
+// Muster „Bereichsnavigation" der Design-DNA: eine Zeile Links unter dem
+// Seitenkopf, Grundlinie 1px, Mono/xs/uppercase, aktiver Bereich mit 2px
+// Akzentbalken. Der aktive Bereich trägt den Akzent — sonst nichts.
+.mp-nav {
+  display: flex;
+  gap: var(--hm-space-4);
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--hm-border);
+  padding-bottom: var(--hm-space-2);
+}
+
+.mp-nav__link {
+  font-family: var(--hm-font-mono);
+  font-size: var(--hm-text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--hm-text-muted);
+  padding-bottom: var(--hm-space-2);
+  border-bottom: 2px solid transparent;
+  text-decoration: none;
+  white-space: nowrap;
+
+  &:hover {
+    color: var(--hm-text);
+  }
+
+  &--active {
+    color: var(--hm-text);
+    border-bottom-color: var(--hm-accent);
+  }
+}
+
+// --- Texte ------------------------------------------------------------------
+
+.mp-hint {
+  font-size: var(--hm-text-xs);
+  color: var(--hm-text-muted);
+}
+
+.mp-error {
+  font-size: var(--hm-text-sm);
+  color: var(--hm-danger);
+}
+
+.mp-empty {
+  font-size: var(--hm-text-sm);
+  color: var(--hm-text-muted);
+}
+
+.mp-mono {
+  font-family: var(--hm-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.mp-label {
+  font-family: var(--hm-font-mono);
+  font-size: var(--hm-text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--hm-text-muted);
+}
+
+// --- Tabellen ---------------------------------------------------------------
+
+.mp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--hm-text-sm);
+
+  th {
+    text-align: left;
+    font-family: var(--hm-font-mono);
+    font-size: var(--hm-text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--hm-text-muted);
+    font-weight: 500;
+    padding: var(--hm-space-2) var(--hm-space-3);
+    background: var(--hm-surface-2);
+    border-bottom: 1px solid var(--hm-border);
+  }
+
+  td {
+    padding: var(--hm-space-2) var(--hm-space-3);
+    border-bottom: 1px solid var(--hm-border);
+    vertical-align: top;
+  }
+
+  tr:last-child td {
+    border-bottom: none;
+  }
+
+  .mp-num {
+    font-family: var(--hm-font-mono);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+  }
+}
+
+// --- Formulare --------------------------------------------------------------
+
+.mp-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hm-space-1);
+
+  label {
+    font-size: var(--hm-text-xs);
+    font-family: var(--hm-font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--hm-text-muted);
+  }
+}
+
+.mp-field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--hm-space-3);
+}
+
+.mp-field-error {
+  font-size: var(--hm-text-xs);
+  color: var(--hm-danger);
+}
+
+// --- Listen -----------------------------------------------------------------
+
+.mp-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mp-list__item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--hm-space-3);
+  padding: var(--hm-space-3) 0;
+  border-bottom: 1px solid var(--hm-border);
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.mp-list__title {
+  font-size: var(--hm-text-md);
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mp-list__meta {
+  font-size: var(--hm-text-xs);
+  color: var(--hm-text-muted);
+  font-family: var(--hm-font-mono);
+}
+
+// --- Zustände ---------------------------------------------------------------
+
+.mp-state {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hm-space-3);
+  align-items: flex-start;
+  padding: var(--hm-space-4);
+  border: 1px solid var(--hm-border);
+  border-radius: var(--hm-radius);
+  color: var(--hm-text-muted);
+  font-size: var(--hm-text-sm);
+}
+
+.mp-state--error {
+  color: var(--hm-danger);
+  background: var(--hm-danger-soft);
+  border-left: 2px solid var(--hm-danger);
+}
+
+// --- Umbruch ----------------------------------------------------------------
+
+// Jede neue Kopfzeile bricht unter 768 px um; die Links der Bereichs-
+// navigation umbrechen, nicht die Zeile.
+@media (max-width: 768px) {
+  .mp-nav {
+    gap: var(--hm-space-3);
+  }
+
+  .mp-list__item {
+    flex-direction: column;
+  }
+}

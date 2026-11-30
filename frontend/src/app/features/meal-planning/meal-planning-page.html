@@ -1,0 +1,24 @@
+<section class="mp">
+  <app-page-header
+    title="Essensplanung"
+    subtitle="Rezepte, Hausregeln, Entwürfe und Planung des Haushalts."
+  />
+
+  <!--
+    Bereichsnavigation unter dem Seitenkopf (Muster der Design-DNA): eine
+    Zeile Links, Grundlinie 1px, Mono/xs/uppercase, der aktive Bereich mit
+    2px Akzentbalken. Die Zeile bricht auf schmalen Breiten um — die Links
+    brechen, nicht die Zeile.
+  -->
+  <nav class="mp-nav" aria-label="Bereiche der Essensplanung">
+    @for (area of areas; track area.path) {
+      <a class="mp-nav__link" [routerLink]="area.path" routerLinkActive="mp-nav__link--active">
+        {{ area.label }}
+      </a>
+    }
+  </nav>
+
+  <div class="mp-content">
+    <router-outlet />
+  </div>
+</section>

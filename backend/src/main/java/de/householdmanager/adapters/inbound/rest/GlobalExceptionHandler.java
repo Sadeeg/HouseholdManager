@@ -1,13 +1,25 @@
 package de.householdmanager.adapters.inbound.rest;
 
+import de.householdmanager.domain.model.DraftNotReleasableException;
+import de.householdmanager.domain.model.DuplicateRecipeSourceException;
 import de.householdmanager.domain.model.HouseholdNotFoundException;
 import de.householdmanager.domain.model.InvalidHouseholdNameException;
 import de.householdmanager.domain.model.InvalidLabelNameException;
+import de.householdmanager.domain.model.InvalidRecipeException;
+import de.householdmanager.domain.model.InvalidShoppingListItemException;
 import de.householdmanager.domain.model.InvalidTaskTitleException;
 import de.householdmanager.domain.model.InvalidWasteCalendarUrlException;
+import de.householdmanager.domain.model.MealPlanDraftNotFoundException;
 import de.householdmanager.domain.model.MembershipRequiredException;
+import de.householdmanager.domain.model.ModelUnavailableException;
 import de.householdmanager.domain.model.NotChatOwnerException;
 import de.householdmanager.domain.model.NotHouseholdAdminException;
+import de.householdmanager.domain.model.PantryStockExceededException;
+import de.householdmanager.domain.model.PantryStockNotFoundException;
+import de.householdmanager.domain.model.RecipeImportFailedException;
+import de.householdmanager.domain.model.RecipeInUseException;
+import de.householdmanager.domain.model.RecipeNotFoundException;
+import de.householdmanager.domain.model.ShoppingListItemNotFoundException;
 import de.householdmanager.domain.model.TaskNotFoundException;
 import de.householdmanager.domain.model.TelegramChatNotFoundException;
 import de.householdmanager.domain.model.UserDirectoryUnavailableException;
@@ -104,11 +116,110 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler({TaskNotFoundException.class, HouseholdNotFoundException.class,
-            TelegramChatNotFoundException.class})
+            TelegramChatNotFoundException.class, RecipeNotFoundException.class,
+            MealPlanDraftNotFoundException.class, ShoppingListItemNotFoundException.class,
+            PantryStockNotFoundException.class})
     public ProblemDetail handleNotFound(RuntimeException exception) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.NOT_FOUND, exception.getMessage());
         problem.setTitle("Nicht gefunden");
+        return problem;
+    }
+
+    /**
+     * Das Rezept steht in einem aktiven Plan oder in einem offenen Entwurf —
+     * das Löschen ist gesperrt (AC51).
+     */
+    @ExceptionHandler(RecipeInUseException.class)
+    public ProblemDetail handleRecipeInUse(RecipeInUseException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT, exception.getMessage());
+        problem.setTitle("Rezept wird noch gebraucht");
+        return problem;
+    }
+
+    /**
+     * Der Entwurf ist noch nicht freigebbar: ein Rezept fehlt oder ein Verstoß
+     * ist offen (AC22, AC25).
+     */
+    @ExceptionHandler(DraftNotReleasableException.class)
+    public ProblemDetail handleDraftNotReleasable(DraftNotReleasableException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT, exception.getMessage());
+        problem.setTitle("Entwurf nicht freigebbar");
+        return problem;
+    }
+
+    /**
+     * Der eigene Einkaufsartikel ist unbrauchbar — z. B. ohne Bezeichnung
+     * (AC46).
+     */
+    @ExceptionHandler(InvalidShoppingListItemException.class)
+    public ProblemDetail handleInvalidShoppingListItem(InvalidShoppingListItemException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST, exception.getMessage());
+        problem.setTitle("Ungültiger Einkaufsartikel");
+        return problem;
+    }
+
+    /**
+     * Die Verbrauchsbuchung bucht mehr ab, als vorhanden ist — der Artikel wird
+     * benannt (AC49).
+     */
+    @ExceptionHandler(PantryStockExceededException.class)
+    public ProblemDetail handlePantryStockExceeded(PantryStockExceededException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST, exception.getMessage());
+        problem.setTitle("Bestand reicht nicht");
+        return problem;
+    }
+
+    /**
+     * Die Quell-URL ist im Haushalt schon vergeben (AC8) — eine Doppelablage,
+     * kein Eingabefehler.
+     */
+    @ExceptionHandler(DuplicateRecipeSourceException.class)
+    public ProblemDetail handleDuplicateRecipeSource(DuplicateRecipeSourceException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT, exception.getMessage());
+        problem.setTitle("Quelle bereits gespeichert");
+        return problem;
+    }
+
+    /**
+     * Die Angaben eines Rezepts sind ungültig — 400.
+     */
+    @ExceptionHandler(InvalidRecipeException.class)
+    public ProblemDetail handleInvalidRecipe(InvalidRecipeException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST, exception.getMessage());
+        problem.setTitle("Ungültige Rezeptangaben");
+        return problem;
+    }
+
+    /**
+     * Kein Modellzugang (kein Schlüssel hinterlegt oder das Modell nicht
+     * erreichbar) — ein fehlender Zugang, kein Eingabefehler. 503, damit die
+     * Oberfläche den Ausfall vom Fall „kein Ergebnis" unterscheiden kann.
+     */
+    @ExceptionHandler(ModelUnavailableException.class)
+    public ProblemDetail handleModelUnavailable(ModelUnavailableException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage());
+        problem.setTitle("Kein Modellzugang");
+        return problem;
+    }
+
+    /**
+     * Die Rezeptquelle ist nicht lesbar — die Übernahme ist fehlgeschlagen.
+     * Die Meldung bleibt allgemein: Quelltext und Modellantwort erscheinen
+     * nie in der Antwort (AC7).
+     */
+    @ExceptionHandler(RecipeImportFailedException.class)
+    public ProblemDetail handleRecipeImportFailed(RecipeImportFailedException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage());
+        problem.setTitle("Übernahme fehlgeschlagen");
         return problem;
     }
 

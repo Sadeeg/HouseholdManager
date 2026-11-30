@@ -14,6 +14,7 @@ Ausgaben, Termine) gehört zu genau einem Haushalt.
 | Aufgabe | Aufgaben-Board TODO/DOING/DONE mit Labels, Fristen, Zuweisungen je Haushalt | entworfen, nicht implementiert |
 | **Müllkalender** | Read-only-Projektion der Abholtermine eines Haushalts aus einer externen ICS-Quelle: Quelle je Haushalt, täglicher Abruf, Sechs-Wochen-Fenster, Stand | in Umsetzung |
 | **Benachrichtigung** | Zustellung von Haushaltsmeldungen an verbundene Telegram-Chats: Freischaltung per Code, Anzeige und Trennen der Verbindungen, Benachrichtigung über Mülltermine | in Umsetzung (Issue #35) |
+| **Essensplanung** | Rezepte und Zutaten, Hausregeln, Planentwürfe, aktiver Plan, Einkaufsliste und Vorratsbestand eines Haushalts; Rezeptimport aus einer Internetquelle, Planerzeugung durch ein Sprachmodell mit Bestätigung durch Menschen | in Umsetzung (Issue #38) |
 | Ausgabe | Ausgaben, Kategorien, Belege | geplant |
 | Termin | Termine, Wiederholungen | geplant |
 
@@ -29,6 +30,13 @@ Kontext, der die Termine **über den In-Port des Müllkalender-Kontexts** liest
 (ADR 0007). Die Richtung ist einseitig: Benachrichtigung → Müllkalender,
 nie umgekehrt — der Müllkalender kennt weder Telegram noch Chats noch
 Zustellung.
+
+Die **Essensplanung** ist ein eigener Kontext mit eigenem Fachmodell, eigenen
+Tabellen und eigenen Ports (ADR 0008). Sie kennt **weder** die Abfalltermine des
+Müllkalenders noch die Chats der Benachrichtigung — Telegram-Meldungen zu Plan
+und Einkaufsliste sind ausdrücklich nicht Teil dieses Kontexts. Ihre einzige
+Abhängigkeit nach innen ist die **Mitgliedschaft**: sie wird über den In-Port
+des Haushalt-Kontexts geprüft (ADR 0003), nicht über dessen Tabellen.
 
 Die Contexts sind über den **Haushalt** verbunden. Spätere Contexts
 (Finanzen, Einkauf) greifen nicht direkt auf die Daten anderer Contexts zu,
@@ -53,6 +61,8 @@ Termine über den In-Port des Müllkalender-Kontexts ab (ADR 0007).
 | Nextcloud | ↔ | Identity Provider (OIDC) **und** Nutzerverzeichnis (OCS) — Identitätsquelle für Mitglieder-Ernennung und Aufgaben-Zuweisung | vorhanden (`NextcloudUserDirectory`) |
 | Entsorger (ICS-Feed) | ausgehend (Abruf) | Abholtermine des Haushalts als ICS (`VCALENDAR`/`VEVENT`); nur gelesen, keine Antwort des Systems | vorgesehen (`IcsWasteCalendarFeed`) |
 | Telegram (Bot-API) | ↔ | Empfang von Chat-Nachrichten (Freischalt-Code) und Versand von Benachrichtigungen; Identität des Bots über ein Token aus der Umgebung | vorhanden (`TelegramBotAdapter`, `TelegramBotInputAdapter`, ADR 0007) |
+| **Sprachmodell** (OpenAI-kompatibler Endpunkt) | ausgehend (Anfrage) | **Vorschläge** für den Rezeptimport und für den Planentwurf; Zugangsdaten aus der Umgebung. Das Modell entscheidet nichts — jede Übernahme und jede Freigabe bestätigt ein Mensch | vorgesehen (`PlanningModel`, ADR 0008) |
+| **Rezeptquelle** (Internetseite) | ausgehend (Abruf) | Rohtext der vom Mitglied angegebenen Quell-URL; nur gelesen, keine Antwort des Systems, nichts wird ungeprüft gespeichert | vorgesehen (`RecipeSourceFeed`, ADR 0008) |
 
 Die Abhängigkeit zum Entsorger ist **einseitig**: das System ruft ab, der
 Entsorger weiß nichts vom HouseholdManager. Die Quelle gehört zum einzelnen
@@ -81,6 +91,24 @@ Adapter `TelegramBotAdapter` (ADR 0007, O1).
 
 > **Offen:** Schnittstellen zu Bank, Lieferanten oder Kalenderdiensten —
 > erst mit dem passenden Epic zu spezifizieren.
+
+### Die beiden externen Systeme der Essensplanung
+
+Beide Abhängigkeiten der Essensplanung sind **einseitig ausgehend**: das
+System ruft ab, der Anbieter weiß nichts vom HouseholdManager. Es entsteht
+**kein** eingehender Endpunkt für das Sprachmodell und keiner für die
+Rezeptquelle.
+
+| Aspekt | Sprachmodell | Rezeptquelle |
+|--------|--------------|--------------|
+| Was der HM sendet | den Vorschlagsauftrag (Hausregeln, Rezeptbestand, Planrahmen) | die eingegebene Quell-URL |
+| Was zurückkommt | ein **Vorschlag** — unbestätigt, unvollständig, nichtdeterministisch | der **Rohtext** der Quelle |
+| Was gespeichert wird | **nichts** ohne Bestätigung durch ein Mitglied | **nichts** ohne Bestätigung durch ein Mitglied |
+| Bei Ausfall | kein Entwurf, kein Import — der aktive Plan bleibt unverändert | kein Import — die Eingabe bleibt erhalten |
+
+Die **Prüfung eines Entwurfs gegen die Hausregeln** ist davon unberührt: sie
+ist eine deterministische Fachregel in der Anwendung und braucht weder das
+Modell noch die Quelle (ADR 0008).
 
 ## Technische Schnittstellen
 

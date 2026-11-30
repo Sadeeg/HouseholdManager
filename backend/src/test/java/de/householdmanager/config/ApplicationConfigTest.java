@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
+import de.householdmanager.adapters.inbound.scheduler.MealPlanDraftJob;
 import de.householdmanager.adapters.inbound.scheduler.NotificationDispatchJob;
 import de.householdmanager.adapters.inbound.scheduler.NotificationRetryJob;
 import de.householdmanager.adapters.inbound.scheduler.WasteSyncJob;
@@ -31,18 +32,19 @@ class ApplicationConfigTest {
     private static final String ZONE = "Europe/Berlin";
     private static final String DISPATCH_CRON = "0 0 18 * * *";
     private static final String RETRY_CRON = "0 0 * * * *";
+    private static final String PLANNING_CRON = "0 0 4 * * *";
 
     @Test
     void registersTheDailyRunAtTheConfiguredTimeAndZone() {
         WasteSyncJob job = mock(WasteSyncJob.class);
         ApplicationConfig config = config(job, mock(NotificationDispatchJob.class),
-                mock(NotificationRetryJob.class));
+                mock(NotificationRetryJob.class), mock(MealPlanDraftJob.class));
 
         ScheduledTaskRegistrar registrar = new ScheduledTaskRegistrar();
         config.configureTasks(registrar);
 
         List<CronTask> tasks = registrar.getCronTaskList();
-        assertThat(tasks).hasSize(3);
+        assertThat(tasks).hasSize(4);
         assertThat(tasks.getFirst().getExpression()).isEqualTo(CRON);
 
         // 03:00 in Europe/Berlin ist 02:00 UTC — belegt ist die konfigurierte Zone.
@@ -62,13 +64,14 @@ class ApplicationConfigTest {
     @Test
     void registersTheDispatchRunAtTheConfiguredTime() {
         NotificationDispatchJob job = mock(NotificationDispatchJob.class);
-        ApplicationConfig config = config(mock(WasteSyncJob.class), job, mock(NotificationRetryJob.class));
+        ApplicationConfig config = config(mock(WasteSyncJob.class), job, mock(NotificationRetryJob.class),
+                mock(MealPlanDraftJob.class));
 
         ScheduledTaskRegistrar registrar = new ScheduledTaskRegistrar();
         config.configureTasks(registrar);
 
         List<CronTask> tasks = registrar.getCronTaskList();
-        assertThat(tasks).hasSize(3);
+        assertThat(tasks).hasSize(4);
 
         CronTask dispatch = tasks.get(1);
         assertThat(dispatch.getExpression()).isEqualTo(DISPATCH_CRON);
@@ -88,13 +91,14 @@ class ApplicationConfigTest {
     @Test
     void registersTheRetryRunEveryHour() {
         NotificationRetryJob job = mock(NotificationRetryJob.class);
-        ApplicationConfig config = config(mock(WasteSyncJob.class), mock(NotificationDispatchJob.class), job);
+        ApplicationConfig config = config(mock(WasteSyncJob.class), mock(NotificationDispatchJob.class), job,
+                mock(MealPlanDraftJob.class));
 
         ScheduledTaskRegistrar registrar = new ScheduledTaskRegistrar();
         config.configureTasks(registrar);
 
         List<CronTask> tasks = registrar.getCronTaskList();
-        assertThat(tasks).hasSize(3);
+        assertThat(tasks).hasSize(4);
 
         CronTask retry = tasks.get(2);
         assertThat(retry.getExpression()).isEqualTo(RETRY_CRON);
@@ -119,10 +123,37 @@ class ApplicationConfigTest {
                 .isEmpty();
     }
 
+    /**
+     * Der Tageslauf der Essensplanung (AC14): er trägt seinen eigenen
+     * Cron-Ausdruck und die Zone der Planung.
+     */
+    @Test
+    void registersThePlanningRunAtTheConfiguredTime() {
+        MealPlanDraftJob job = mock(MealPlanDraftJob.class);
+        ApplicationConfig config = config(mock(WasteSyncJob.class), mock(NotificationDispatchJob.class),
+                mock(NotificationRetryJob.class), job);
+
+        ScheduledTaskRegistrar registrar = new ScheduledTaskRegistrar();
+        config.configureTasks(registrar);
+
+        List<CronTask> tasks = registrar.getCronTaskList();
+        assertThat(tasks).hasSize(4);
+
+        CronTask planning = tasks.get(3);
+        assertThat(planning.getExpression()).isEqualTo(PLANNING_CRON);
+
+        // 04:00 in Europe/Berlin ist 03:00 UTC — belegt ist die konfigurierte Zone.
+        Instant next = planning.getTrigger().nextExecution(lastRunAt(Instant.parse("2026-01-01T00:00:00Z")));
+        assertThat(next).isEqualTo(Instant.parse("2026-01-01T03:00:00Z"));
+
+        planning.getRunnable().run();
+        verify(job).createDrafts();
+    }
+
     private ApplicationConfig config(WasteSyncJob syncJob, NotificationDispatchJob dispatchJob,
-            NotificationRetryJob retryJob) {
-        return new ApplicationConfig(syncJob, dispatchJob, retryJob,
-                CRON, ZONE, DISPATCH_CRON, RETRY_CRON, ZONE);
+            NotificationRetryJob retryJob, MealPlanDraftJob planningJob) {
+        return new ApplicationConfig(syncJob, dispatchJob, retryJob, planningJob,
+                CRON, ZONE, DISPATCH_CRON, RETRY_CRON, ZONE, PLANNING_CRON, ZONE);
     }
 
     private static TriggerContext lastRunAt(Instant lastRun) {

@@ -35,6 +35,10 @@ export const config: SheriffConfig = {
     'src/app/features/waste/model': ['domain:waste', 'type:model'],
     'src/app/features/waste/data': ['domain:waste', 'type:data'],
     'src/app/features/waste/ui': ['domain:waste', 'type:ui'],
+    'src/app/features/meal-planning': ['domain:meal-planning', 'type:feature'],
+    'src/app/features/meal-planning/model': ['domain:meal-planning', 'type:model'],
+    'src/app/features/meal-planning/data': ['domain:meal-planning', 'type:data'],
+    'src/app/features/meal-planning/ui': ['domain:meal-planning', 'type:ui'],
   },
 
   depRules: {

@@ -36,5 +36,11 @@ export const routes: Routes = [
     canActivate: [authGuard],
     loadChildren: () => import('./features/waste/routes').then((m) => m.WASTE_ROUTES),
   },
+  {
+    path: 'essenplanung',
+    canActivate: [authGuard],
+    loadChildren: () =>
+      import('./features/meal-planning/routes').then((m) => m.MEAL_PLANNING_ROUTES),
+  },
   { path: '**', redirectTo: '' },
 ];

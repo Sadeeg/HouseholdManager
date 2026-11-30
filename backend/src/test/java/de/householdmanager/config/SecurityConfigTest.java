@@ -61,6 +61,24 @@ class SecurityConfigTest {
     @MockitoBean
     private de.householdmanager.application.port.in.TelegramChatUseCase telegramChatUseCase;
 
+    @MockitoBean
+    private de.householdmanager.application.port.in.RecipeUseCase recipeUseCase;
+
+    @MockitoBean
+    private de.householdmanager.application.port.in.HouseholdRuleUseCase householdRuleUseCase;
+
+    @MockitoBean
+    private de.householdmanager.application.port.in.MealPlanUseCase mealPlanUseCase;
+
+    @MockitoBean
+    private de.householdmanager.application.port.in.ShoppingListUseCase shoppingListUseCase;
+
+    @MockitoBean
+    private de.householdmanager.application.port.in.PantryUseCase pantryUseCase;
+
+    @MockitoBean
+    private de.householdmanager.application.port.in.PlanningStatisticsUseCase planningStatisticsUseCase;
+
     @Test
     void apiWithoutToken_isUnauthorized() throws Exception {
         mockMvc.perform(get("/api/households"))

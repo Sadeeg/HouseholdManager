@@ -109,6 +109,49 @@ steht fest, dass der Versand nachweislich fehlgeschlagen ist (AC26). Ein
 angenommen haben, ein zweiter Versand liefe auf eine doppelte Zustellung
 hinaus.
 
+### Fehler beim Modell und bei der Rezeptquelle
+
+Beide externen Systeme der Essensplanung sind **Hintergrundereignisse** im
+Sinne der Oberfläche: ihr Fehler endet nie als unbestimmter Zustand im
+Datenbestand.
+
+| Fall | Wirkung |
+|------|---------|
+| Rezeptquelle nicht erreichbar oder unbrauchbar | `RecipeSourceUnavailableException` — **nichts** gespeichert, die Eingabe bleibt erhalten, die Oberfläche nennt **allgemein** den Grund |
+| Quelle erreichbar, Vorschlag unvollständig | Pflichtangaben fehlen → die Bestätigungsansicht weist sie aus; es wird nichts ohne Bestätigung gespeichert |
+| Modell nicht erreichbar oder Zeitüberschreitung | kein Entwurf, kein Import — der **aktive Plan bleibt unverändert** |
+| Modell liefert keine verwertbare Antwort | kein Entwurf — **kein leerer Entwurf** |
+| Entwurf verstößt nach drei Nachbesserungsversuchen | der Entwurf bleibt offen und **benennt jeden Verstoß**; die Freigabe ist gesperrt |
+
+**Der konkrete Fehler wird protokolliert, nicht angezeigt.** Quelltext und
+Modellantwort gehören **nicht** in ein `ProblemDetail` und nicht in die
+Oberfläche — sie können Quellinhalt oder personenbezogene Angaben enthalten.
+Die Oberfläche benennt die Situation allgemein.
+
+**Der Import ist ein Ganzes.** Ein Rezept entsteht vollständig oder gar
+nicht: der Vorschlag wird gespeichert in **einer** Transaktion, ohne
+Zwischenstand. Dasselbe gilt für den Entwurf — er wird vollständig oder gar
+nicht angelegt.
+
+**Die Verletzung einer Hausregel ist kein Fehler, sondern ein Zustand.** Ein
+Entwurf mit Verstoß ist ein gültiges Fachobjekt mit benannten Verstößen; er
+wird gespeichert und gesperrt für die Freigabe.
+
+### Nichtdeterminismus des Modells
+
+Das Modell ist **nichtdeterministisch**: derselbe Auftrag kann verschiedene
+Vorschläge ergeben. Die Anwendung behandelt das so:
+
+| Ebene | Umgang |
+|-------|--------|
+| Vorschlag | unbestätigt, nie gespeichert ohne menschliche Bestätigung |
+| Regelprüfung | **deterministisch** und offline — ohne Modellaufruf, ohne Netz |
+| Nachbesserung | **begrenzt** auf drei Versuche; danach wird der Verstoß benannt statt weiter versucht |
+| Freigabe | nur durch einen Menschen |
+
+> **Offen:** Kostenlimit, Client und Protokoll des Modellanbieters — Runde 3
+> (ADR 0008, O1).
+
 ## Validierung
 
 | Ort | Was |
@@ -134,13 +177,17 @@ JPA-Entity.
 - Lesezugriffe: `@Transactional(readOnly = true)`.
 - `open-in-view: false` — die Entity verlässt den Adapter nicht; nach außen
   geht nur das Fachmodell.
+- **Ein externer Aufruf gehört nie in eine schreibende Transaktion.** Der
+  Vorschlag (Modell, Rezeptquelle) entsteht vor der Transaktion; gespeichert
+  wird danach in **einer** Transaktion. Ein Import ist vollständig oder gar
+  nicht (ADR 0008).
 
 ## Scheduling und Zeit
 
 | Thema | Festlegung |
 |-------|-------------|
-| Auslöser | `@EnableScheduling` in `config/ApplicationConfig`; die Jobs `adapters/inbound/scheduler/WasteSyncJob`, `…/NotificationDispatchJob` und `…/NotificationRetryJob` sind **eingehende Adapter** und enthalten keine Fachlogik |
-| Taktung | einmal täglich, Uhrzeit fest im Server (Property `householdmanager.waste.sync-cron`, Vorgabe `0 0 3 * * *`) — **nicht** durch die Oberfläche einstellbar (ADR 0005). Der Benachrichtigungslauf läuft **18:00 Uhr** (Property `householdmanager.telegram.dispatch-cron`), sonntags mit zusätzlicher Wochenübersicht; der Wiederholungslauf läuft **stündlich** (Property `householdmanager.telegram.retry-cron`) |
+| Auslöser | `@EnableScheduling` in `config/ApplicationConfig`; die Jobs `adapters/inbound/scheduler/WasteSyncJob`, `…/NotificationDispatchJob`, `…/NotificationRetryJob` und `…/MealPlanDraftJob` sind **eingehende Adapter** und enthalten keine Fachlogik |
+| Taktung | einmal täglich, Uhrzeit fest im Server (Property `householdmanager.waste.sync-cron`, Vorgabe `0 0 3 * * *`) — **nicht** durch die Oberfläche einstellbar (ADR 0005). Der Benachrichtigungslauf läuft **18:00 Uhr** (Property `householdmanager.telegram.dispatch-cron`), sonntags mit zusätzlicher Wochenübersicht; der Wiederholungslauf läuft **stündlich** (Property `householdmanager.telegram.retry-cron`). Der Planerzeugungs-Lauf der Essensplanung läuft **täglich** (Property `householdmanager.meal-plan.draft-cron`, Uhrzeit in Runde 3) — der **Auslösetag** („drei Tage vor dem letzten Abend des aktiven Plans") ist eine Zeitregel im Use Case, nicht im Cron (ADR 0008) |
 | Uhr | die Anwendung rechnet ausschließlich mit der `Clock`-Bean; kein `Instant.now()` im Fachkern. Die Fenstergrenze (42 Tage) wird aus `LocalDate.now(clock.withZone(ZoneId.of("Europe/Berlin")))` abgeleitet — der Tag des Laufs im Betriebsgebiet, nicht in UTC. Dasselbe gilt für „morgen" und „kommende Woche" im Benachrichtigungs-Kontext |
 | Testbarkeit | der Job ruft genau einen Use Case auf; die Regeln stehen im Use Case (JUnit + Mockito, `Clock` fest) — kein Test wartet auf die Tagesuhr |
 | Fehlerisolierung | ein fehlgeschlagener Lauf beendet den Job nicht; der Fehler wird je Haushalt protokolliert |
@@ -154,10 +201,12 @@ Planung. Würde ein Use Case oder ein Job eine Bean von ihr beziehen, entstünde
 ein Zyklus (`ApplicationConfig → Job → Use Case → ApplicationConfig`).
 
 Mit dem Benachrichtigungskontext kommen **zwei** weitere Zeitgeber dazu — der
-18:00-Uhr-Lauf und der stündliche Wiederholungslauf. Die Regeln daraus:
+18:00-Uhr-Lauf und der stündliche Wiederholungslauf; mit der Essensplanung ein
+**vierter** (der Planerzeugungs-Lauf). Die Regeln daraus:
 
-- Die technische Verdrahtung (Clients, Bot-Token) gehört in **eigene**
-  `config/`-Klassen (`ClockConfig`, `IcsClientConfig`, `TelegramConfig`),
+- Die technische Verdrahtung (Clients, Bot-Token, Modell-Endpunkt und
+  -Zugangsdaten) gehört in **eigene** `config/`-Klassen (`ClockConfig`,
+  `IcsClientConfig`, `TelegramConfig`, `ModelConfig`),
   **nicht** in `ApplicationConfig`.
 - `ApplicationConfig` registriert **nur** Cron-Tasks; sie bekommt die Jobs
   als Konstruktor-Parameter und gibt **keine** Bean zurück.
@@ -197,6 +246,15 @@ eingerichteten Setups — **kein** Produktivbetrieb.
 | Freischalt-Code | ein Geheimnis **des Haushalts**, kein Geheimnis der Person: jedes Mitglied sieht ihn, er schaltet beliebig viele Chats frei und hat **kein** Ablaufdatum. Er wird **im Chat an den Bot** gesendet, nicht über die Oberfläche |
 | Rechte | alle Mitglieder sind gleichberechtigt; **nur wer selbst freigeschaltet hat**, darf die Verbindung trennen (`TelegramChat.activatedBy`, geprüft im Use Case → 403 `NotChatOwnerException`). Es gibt keine Admin-Rolle im Haushalt |
 | Freischaltende Person | der Bot kennt **keine Person**; der **Code** trägt sie. Der Code entsteht beim ersten Anfordern im Namen eines Mitglieds (`telegram_activation_code.activated_by`) — die Freischaltung über diesen Code gehört der Person, die ihn angefordert hat. Der Bot-Token erreicht ausschließlich den Bot-Dienst, nie die Oberfläche |
+
+### Zugangsdaten für das Sprachmodell
+
+| Thema | Festlegung |
+|-------|-----------|
+| Zugangsdaten | **Secret** aus der Umgebung (`householdmanager.model.api-key`, in `.env`, nie im Repository, nie in einem Issue) — eigener Typ analog `config/TelegramConfig.TelegramToken`, nie loggen, nie in der Oberfläche, nie in einem `ProblemDetail` (ADR 0008) |
+| Was den Haushalt verlässt | Rezeptangaben, Hausregeln und der Vorschlagsauftrag gehen an den Modellanbieter — **Datenschutzentscheidung**, in Runde 3 festzulegen (ADR 0008, O3) |
+| Quelltext der Rezeptquelle | er wird nur an das Modell zum Deuten weitergegeben, nie ungeprüft gespeichert |
+| Ohne Zugangsdaten | der Kontext ist **eingeschränkt** nutzbar: Rezeptbestand, Hausregeln, Vorrat, Einkaufsliste und ein von Hand gesetzter Plan bleiben bedienbar; Entwurfserzeugung und Importvorschlag sind gesperrt (ADR 0008, O2) |
 
 **Mandantentrennung und Rollen:** die Tabelle `household_member` macht
 ernannte Zugehörigkeit sichtbar; jeder Use Case prüft vor der Fachaktion die

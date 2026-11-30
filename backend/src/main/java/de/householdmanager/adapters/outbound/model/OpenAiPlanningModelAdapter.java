@@ -1,0 +1,268 @@
+package de.householdmanager.adapters.outbound.model;
+
+import de.householdmanager.application.port.out.PlanningModel;
+import de.householdmanager.application.port.out.PlanningModel.CandidateRecipe;
+import de.householdmanager.application.port.out.PlanningModel.PlanProposal;
+import de.householdmanager.application.port.out.PlanningModel.PlanRequest;
+import de.householdmanager.application.port.out.PlanningModel.ProposedIngredient;
+import de.householdmanager.application.port.out.PlanningModel.ProposedMeal;
+import de.householdmanager.application.port.out.PlanningModel.RecipeExtractionRequest;
+import de.householdmanager.application.port.out.PlanningModel.RecipeProposal;
+import de.householdmanager.config.ModelConfig;
+import de.householdmanager.domain.model.HouseholdRule;
+import de.householdmanager.domain.model.ModelUnavailableException;
+import de.householdmanager.domain.model.RecipeCategory;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Ausgehender Adapter: spricht einen OpenAI-kompatiblen Chat-Endpunkt an.
+ *
+ * <p>Der Adapter kennt den Anbieter, nicht die Anwendung: die Anwendung
+ * fragt {@link PlanningModel} und prüft das Ergebnis selbst. Das Modell
+ * <em>vorschlägt</em> — die Anwendung entscheidet, was daraus wird.
+ *
+ * <p>Ohne hinterlegten Schlüssel oder Endpunkt gibt es keinen Modellzugang:
+ * der Adapter meldet {@link ModelUnavailableException} (503). Die
+ * Modellantwort erscheint nie in der Fehlermeldung — sie kann den Quelltext
+ * enthalten.
+ *
+ * <p>Der Aufruf passiert außerhalb der schreibenden Transaktion (Aufruf durch
+ * die Anwendung): ein langer Modellaufruf darf keine Datenbanktransaktion
+ * offen halten.
+ */
+@Slf4j
+@Component
+public class OpenAiPlanningModelAdapter implements PlanningModel {
+
+    /** Der Auftrag an das Modell: das Rezept aus der Quelle ableiten. */
+    private static final String EXTRACTION_SYSTEM_PROMPT = """
+            Du bist ein Rezeptassistent. Extrahiere aus dem angegebenen Quelltext \
+            ein Rezept. Antworte ausschließlich mit einem JSON-Objekt dieser Form:
+            {"title":"...","baseServings":4,"activeMinutes":20,"totalMinutes":45,
+             "sourceHint":"...","hints":["..."],
+             "ingredients":[{"name":"...","amount":200,"unit":"g","note":"...",
+               "price":2.5,"category":"PRODUCE"}]}
+            Die Abteilung category ist eine von: PRODUCE, MEAT, SEAFOOD, \
+            DAIRY_EGGS, GROCERIES, DRINKS, SPICES_PANTRY. Fehlt eine Angabe, \
+            lass sie weg (nicht 0).""";
+
+    /** Der Auftrag an das Modell: einen Wochenplan vorschlagen. */
+    private static final String PLAN_SYSTEM_PROMPT = """
+            Du bist ein Essensplaner. Schlage für die sieben Abende je ein \
+            Gericht vor. Antworte ausschließlich mit einem JSON-Objekt:
+            {"meals":[{"title":"...","recipeId":null,"sourceUrl":null,"servings":4}]}
+            Verwende nach Möglichkeit die recipeId aus der Kandidatenliste; \
+            schlage sonst ein neues Gericht mit sourceUrl vor. Beachte die \
+            genannten Hausregeln. Wenn Verstöße genannt sind, bessere nach.""";
+    private final RestClient http;
+    private final ModelConfig.ModelSettings settings;
+    private final ObjectMapper mapper;
+
+    public OpenAiPlanningModelAdapter(
+            @Qualifier(ModelConfig.PLANNING_CLIENT) RestClient http,
+            ModelConfig.ModelSettings settings,
+            ObjectMapper mapper) {
+        this.http = http;
+        this.settings = settings;
+        this.mapper = mapper;
+    }
+
+    @Override
+    public RecipeProposal proposeRecipe(RecipeExtractionRequest request) {
+        requireModelAccess();
+        JsonNode root = ask(EXTRACTION_SYSTEM_PROMPT,
+                "Quelle: " + request.sourceUrl() + "\n\n" + request.sourceText());
+        return new RecipeProposal(
+                text(root, "title"),
+                integer(root, "baseServings"),
+                integer(root, "activeMinutes"),
+                integer(root, "totalMinutes"),
+                text(root, "sourceHint"),
+                ingredients(root.path("ingredients")),
+                strings(root.path("hints")));
+    }
+
+    @Override
+    public PlanProposal proposePlan(PlanRequest request) {
+        requireModelAccess();
+        JsonNode root = ask(PLAN_SYSTEM_PROMPT, planBrief(request));
+        List<ProposedMeal> meals = new ArrayList<>();
+        for (JsonNode meal : root.path("meals")) {
+            meals.add(new ProposedMeal(text(meal, "title"),
+                    meal.path("recipeId").isNumber() ? meal.path("recipeId").asLong() : null,
+                    text(meal, "sourceUrl"),
+                    integer(meal, "servings")));
+        }
+        return new PlanProposal(List.copyOf(meals));
+    }
+
+    // --- Aufruf ------------------------------------------------------------------------
+
+    /**
+     * Ohne hinterlegten Schlüssel gibt es keinen Modellzugang. Die Funktionen,
+     * die das Modell brauchen, melden dann 503 — sie erfinden keinen Vorschlag.
+     */
+    private void requireModelAccess() {
+        if (!settings.isConfigured()) {
+            throw new ModelUnavailableException(
+                    "Es ist kein Modellzugang hinterlegt — die Funktion ist gesperrt.");
+        }
+    }
+
+    /**
+     * Der Aufruf beim Modell.
+     *
+     * <p>Ein OpenAI-kompatibler Endpunkt liefert die Antwort als Text in
+     * {@code choices[0].message.content}; manche Endpunkte liefern das JSON
+     * direkt. Beides wird gelesen. Der Fehler der Verbindung wird als
+     * {@link ModelUnavailableException} gemeldet — ohne Adresse und ohne
+     * Modellantwort in der Meldung.
+     */
+    private JsonNode ask(String systemPrompt, String userPrompt) {
+        try {
+            Map<String, Object> body = Map.of(
+                    "model", settings.modelName(),
+                    "messages", List.of(
+                            Map.of("role", "system", "content", systemPrompt),
+                            Map.of("role", "user", "content", userPrompt)),
+                    "temperature", 0.2);
+            JsonNode answer = http.post()
+                    .uri(settings.chatCompletionsUrl())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .body(JsonNode.class);
+            return contentOf(answer);
+        } catch (RestClientException failure) {
+            log.warn("Das Modell ist nicht erreichbar: {}", failure.getClass().getSimpleName());
+            throw new ModelUnavailableException("Das Modell ist nicht erreichbar.", failure);
+        }
+    }
+
+    /**
+     * Der Inhalt der Antwort — als JSON-Baum.
+     *
+     * <p>Der Text des Modells wird als JSON erwartet; trägt er keines, gibt es
+     * keine verwertbaren Angaben (503).
+     */
+    private JsonNode contentOf(JsonNode answer) {
+        if (answer == null || answer.isMissingNode()) {
+            throw new ModelUnavailableException("Das Modell hat keine Antwort geliefert.");
+        }
+        JsonNode content = answer.path("choices").path(0).path("message").path("content");
+        String text = content.isTextual() ? content.asString() : answer.toString();
+        try {
+            return mapper.readTree(text);
+        } catch (RuntimeException failure) {
+            throw new ModelUnavailableException(
+                    "Das Modell hat keine verwertbaren Angaben geliefert.", failure);
+        }
+    }
+
+    /**
+     * Der Auftrag für die Planerzeugung: die Hausregeln, die Kandidaten aus
+     * dem Bestand, der Gerichtsverlauf und — beim Nachbessern — die bereits
+     * erkannten Verstöße.
+     */
+    private String planBrief(PlanRequest request) {
+        StringBuilder brief = new StringBuilder();
+        brief.append("Haushalt: ").append(request.householdName()).append("\n");
+        brief.append("Hausregeln:\n");
+        for (HouseholdRule rule : request.rules()) {
+            brief.append("- ").append(rule.ruleType()).append(": ")
+                    .append(rule.numericValue() != null ? rule.numericValue() : "")
+                    .append(rule.textValue() != null ? " " + rule.textValue() : "")
+                    .append(rule.exclusions().isEmpty() ? "" : " ausgeschlossen: " + rule.exclusions())
+                    .append("\n");
+        }
+        brief.append("Kandidaten aus dem Bestand:\n");
+        for (CandidateRecipe candidate : request.candidates()) {
+            brief.append("- ").append(candidate.id()).append(": ").append(candidate.title())
+                    .append(" (").append(String.join(", ", candidate.ingredients())).append(")\n");
+        }
+        if (!request.recentMeals().isEmpty()) {
+            brief.append("Gerichte der letzten Wochen: ")
+                    .append(String.join(", ", request.recentMeals())).append("\n");
+        }
+        if (!request.previousViolations().isEmpty()) {
+            brief.append("Erkannte Verstöße — bitte bessere nach: ")
+                    .append(String.join("; ", request.previousViolations())).append("\n");
+        }
+        return brief.toString();
+    }
+
+    // --- Auswertung der Antwort ---------------------------------------------------------
+
+    private List<ProposedIngredient> ingredients(JsonNode node) {
+        List<ProposedIngredient> ingredients = new ArrayList<>();
+        if (!node.isArray()) {
+            return List.copyOf(ingredients);
+        }
+        for (JsonNode item : node) {
+            ingredients.add(new ProposedIngredient(
+                    text(item, "name"),
+                    decimal(item, "amount"),
+                    text(item, "unit"),
+                    text(item, "note"),
+                    decimal(item, "price"),
+                    category(text(item, "category"))));
+        }
+        return List.copyOf(ingredients);
+    }
+
+    private List<String> strings(JsonNode node) {
+        List<String> values = new ArrayList<>();
+        if (node.isArray()) {
+            for (JsonNode item : node) {
+                if (item.isTextual() && !item.asString().isBlank()) {
+                    values.add(item.asString());
+                }
+            }
+        }
+        return List.copyOf(values);
+    }
+
+    private String text(JsonNode node, String field) {
+        JsonNode value = node.path(field);
+        return value.isTextual() && !value.asString().isBlank() ? value.asString() : null;
+    }
+
+    private Integer integer(JsonNode node, String field) {
+        JsonNode value = node.path(field);
+        return value.isNumber() ? value.asInt() : null;
+    }
+
+    private BigDecimal decimal(JsonNode node, String field) {
+        JsonNode value = node.path(field);
+        return value.isNumber() ? value.decimalValue() : null;
+    }
+
+    /**
+     * Die Abteilung des Modells — eine unbekannte Abteilung wird zu
+     * {@code null}. Das Modell darf keine Abteilung erfinden; die Anwendung
+     * entscheidet, was mit einer fehlenden Abteilung geschieht.
+     */
+    private RecipeCategory category(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return RecipeCategory.valueOf(value.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            return null;
+        }
+    }
+}
