@@ -70,6 +70,22 @@ class PantryUseCaseImplTest {
         assertThat(pantry.findStocks(HOUSEHOLD).get(0).amount()).isEqualByComparingTo("2.0");
     }
 
+    /**
+     * Eine negative Menge ist auch beim Hinzufügen unzulässig — der Bestand
+     * darf nie negativ werden.
+     */
+    @Test
+    void addStock_withANegativeAmount_isRejected() {
+        assertThatThrownBy(() -> useCase.addStock(MEMBER, HOUSEHOLD,
+                new de.householdmanager.application.port.in.PantryUseCase.StockCommand("Kartoffeln",
+                        new BigDecimal("-1.0"), "kg")))
+                .isInstanceOf(InvalidShoppingListItemException.class)
+                .hasMessageContaining("negativ");
+
+        // Es entsteht kein Bestand.
+        assertThat(pantry.findStocks(HOUSEHOLD)).isEmpty();
+    }
+
     @Test
     void correctStock_setsTheAmount() {
         PantryStock stock = pantry.addStock(HOUSEHOLD, "Kartoffeln", "kg", new BigDecimal("2.0"), FIXED_NOW);

@@ -261,6 +261,31 @@ class ShoppingListUseCaseImplTest {
         assertThat(after.items()).extracting(item -> item.checked()).containsOnly(false);
     }
 
+    /**
+     * Dasselbe Gericht im neuen Plan: der Artikel steht wieder auf der Liste —
+     * aber nicht mehr als „besorgt". Der Abhakzustand gehört zur Planperiode.
+     */
+    @Test
+    void theSameDishInTheNewPeriod_isNotBoughtAnymore() {
+        givenActivePlan(4);
+        ShoppingListView before = useCase.getShoppingList(MEMBER, HOUSEHOLD);
+        long entryId = before.items().get(0).planEntryId();
+        useCase.checkEntryIngredient(MEMBER, HOUSEHOLD, entryId, 11L);
+        // Der Zugang wird wieder entnommen, damit der Artikel auf der Liste steht.
+        PantryStock stock = pantry.findStocks(HOUSEHOLD).get(0);
+        pantry.saveStock(new PantryStock(stock.id(), HOUSEHOLD, stock.name(), BigDecimal.ZERO, stock.unit(),
+                FIXED_NOW));
+
+        // Der aktive Plan wechselt — dasselbe Gericht in der nächsten Periode.
+        givenActivePlan(1L, 4, PERIOD_START.plusDays(7));
+
+        ShoppingListView after = useCase.getShoppingList(MEMBER, HOUSEHOLD);
+
+        assertThat(after.items()).extracting(item -> item.name()).containsExactly("Kartoffeln", "Eier");
+        assertThat(after.items().stream().filter(item -> item.name().equals("Kartoffeln")).findFirst()
+                .orElseThrow().checked()).isFalse();
+    }
+
     // --- Hilfen ---------------------------------------------------------------------------------
 
     /** Ein aktiver Plan mit einem Abend (Portionszahl 4 = Basisportionen). */

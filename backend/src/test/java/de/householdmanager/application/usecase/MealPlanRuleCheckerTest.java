@@ -179,6 +179,59 @@ class MealPlanRuleCheckerTest {
         assertThat(draft.violations()).isEmpty();
     }
 
+    @Test
+    void repeatDistance_withTheSameTitleAndWithoutARecipe_namesTheViolation() {
+        // Zwei Gerichte mit demselben Titel, aber ohne Rezeptkennung — die
+        // Wiederholung muss auch über den Titel erkannt werden.
+        model.setProposal(List.of(
+                new ProposedMeal("A", null, null, 2), new ProposedMeal("B", null, null, 2),
+                new ProposedMeal("C", null, null, 2), new ProposedMeal("D", null, null, 2),
+                new ProposedMeal("A", null, null, 2), new ProposedMeal("E", null, null, 2),
+                new ProposedMeal("F", null, null, 2)));
+        rules.put(new HouseholdRule(null, HOUSEHOLD, RuleType.REPEAT_DISTANCE, new BigDecimal("5"), null,
+                List.of()));
+
+        DraftView draft = useCase.createDraft(MEMBER, HOUSEHOLD);
+
+        assertThat(draft.violations()).extracting(violation -> violation.ruleType())
+                .contains(RuleType.REPEAT_DISTANCE);
+        assertThat(draft.violations().get(0).message()).contains("nach 4 Tagen");
+    }
+
+    @Test
+    void repeatDistance_withThreeOccurrences_namesTheSmallestDistance() {
+        // „A" steht am ersten, dritten und siebten Abend — die Abstände sind
+        // 2, 4 und 6 Tage. Der kleinste Abstand zählt.
+        model.setProposal(List.of(
+                new ProposedMeal("A", 1L, null, 2), new ProposedMeal("B", 2L, null, 2),
+                new ProposedMeal("A", 1L, null, 2), new ProposedMeal("D", 4L, null, 2),
+                new ProposedMeal("E", 5L, null, 2), new ProposedMeal("F", 6L, null, 2),
+                new ProposedMeal("A", 1L, null, 2)));
+        rules.put(new HouseholdRule(null, HOUSEHOLD, RuleType.REPEAT_DISTANCE, new BigDecimal("3"), null,
+                List.of()));
+
+        DraftView draft = useCase.createDraft(MEMBER, HOUSEHOLD);
+
+        assertThat(draft.violations()).extracting(violation -> violation.ruleType())
+                .contains(RuleType.REPEAT_DISTANCE);
+        assertThat(draft.violations().get(0).message()).contains("nach 2 Tagen");
+    }
+
+    @Test
+    void repeatDistance_withThreeOccurrencesAtTheAllowedDistance_hasNoViolation() {
+        model.setProposal(List.of(
+                new ProposedMeal("A", 1L, null, 2), new ProposedMeal("B", 2L, null, 2),
+                new ProposedMeal("A", 1L, null, 2), new ProposedMeal("D", 4L, null, 2),
+                new ProposedMeal("E", 5L, null, 2), new ProposedMeal("F", 6L, null, 2),
+                new ProposedMeal("A", 1L, null, 2)));
+        rules.put(new HouseholdRule(null, HOUSEHOLD, RuleType.REPEAT_DISTANCE, new BigDecimal("2"), null,
+                List.of()));
+
+        DraftView draft = useCase.createDraft(MEMBER, HOUSEHOLD);
+
+        assertThat(draft.violations()).isEmpty();
+    }
+
     // --- AC12: eine Regelart ohne Wert wirkt nicht ---------------------------------------
 
     @Test
