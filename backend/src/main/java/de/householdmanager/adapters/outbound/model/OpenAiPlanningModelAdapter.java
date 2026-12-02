@@ -17,6 +17,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
@@ -41,6 +43,16 @@ import tools.jackson.databind.ObjectMapper;
  * <p>Der Aufruf passiert außerhalb der schreibenden Transaktion (Aufruf durch
  * die Anwendung): ein langer Modellaufruf darf keine Datenbanktransaktion
  * offen halten.
+ *
+ * <p><strong>Ein Aufruf zur Zeit.</strong> Das Modell verarbeitet nur einen
+ * Request gleichzeitig (lokaler Modellserver). Zwei gleichzeitige Aufrufe
+ * überlasten ihn: der Server antwortet mit einem Verbindungsabbruch oder
+ * hält den zweiten Aufruf in seiner Warteschlange, bis die Zeitgrenze
+ * überschritten ist — beides meldete die Anwendung als „das Modell ist nicht
+ * erreichbar". Der Adapter führt die Aufrufe deshalb **nacheinander** aus:
+ * ein zweiter Aufruf wartet, statt den Server zu überlasten. Die Wartezeit
+ * zählt nicht gegen die Zeitgrenze des Aufrufs — die beginnt erst, wenn der
+ * Server an der Reihe ist.
  */
 @Slf4j
 @Component
@@ -85,6 +97,13 @@ public class OpenAiPlanningModelAdapter implements PlanningModel {
     private final RestClient http;
     private final ModelConfig.ModelSettings settings;
     private final ObjectMapper mapper;
+
+    /**
+     * Der Modelldurchlass: nur ein Aufruf zur Zeit (siehe der Hinweis der
+     * Klasse). Ein zweiter Aufruf wartet auf das Permit — die Wartezeit
+     * zählt nicht gegen die Zeitgrenze des Aufrufs.
+     */
+    private final Semaphore modelAccess = new Semaphore(1);
 
     public OpenAiPlanningModelAdapter(
             @Qualifier(ModelConfig.PLANNING_CLIENT) RestClient http,
@@ -162,8 +181,14 @@ public class OpenAiPlanningModelAdapter implements PlanningModel {
      * direkt. Beides wird gelesen. Der Fehler der Verbindung wird als
      * {@link ModelUnavailableException} gemeldet — ohne Adresse und ohne
      * Modellantwort in der Meldung.
+     *
+     * <p>Die Meldung unterscheidet die Fälle: eine Zeitüberschreitung und ein
+     * Ausfall sind verschiedene Ursachen — der Nutzer soll sie unterscheiden
+     * können.
      */
     private JsonNode ask(String systemPrompt, String userPrompt) {
+        requireModelAccess();
+        acquireModelAccess();
         try {
             Map<String, Object> body = Map.of(
                     "model", settings.modelName(),
@@ -180,9 +205,91 @@ public class OpenAiPlanningModelAdapter implements PlanningModel {
                     .body(JsonNode.class);
             return contentOf(answer);
         } catch (RestClientException failure) {
-            log.warn("Das Modell ist nicht erreichbar: {}", failure.getClass().getSimpleName());
-            throw new ModelUnavailableException("Das Modell ist nicht erreichbar.", failure);
+            throw modelFailure(failure);
+        } finally {
+            modelAccess.release();
         }
+    }
+
+    /**
+     * Der Fehler des Modellaufrufs — als {@link ModelUnavailableException}.
+     *
+     * <p>Die Meldung unterscheidet die Fälle: eine Zeitüberschreitung und ein
+     * Ausfall sind verschiedene Ursachen — der Nutzer soll sie unterscheiden
+     * können.
+     */
+    ModelUnavailableException modelFailure(RestClientException failure) {
+        if (isTimeout(failure)) {
+            log.warn("Das Modell hat nicht rechtzeitig geantwortet: {}", reason(failure));
+            return new ModelUnavailableException(
+                    "Das Modell hat nicht rechtzeitig geantwortet.", failure);
+        }
+        log.warn("Das Modell ist nicht erreichbar: {}", reason(failure));
+        return new ModelUnavailableException("Das Modell ist nicht erreichbar.", failure);
+    }
+
+    /**
+     * Der Modelldurchlass — ein Aufruf zur Zeit.
+     *
+     * <p>Der Server verarbeitet nur einen Request gleichzeitig. Ein zweiter
+     * Aufruf wartet deshalb, statt ihn zu überlasten: die Warteschlange des
+     * Servers wäre ein Fehler, den der Nutzer nicht verstehen kann.
+     *
+     * <p>Die Wartezeit ist so lang wie die Zeitgrenze des Aufrufs. Reicht sie
+     * nicht, ist das Modell **ausgelastet** — ein eigener Fall mit eigener
+     * Meldung, weil ein späterer Versuch Erfolg haben kann.
+     */
+    private void acquireModelAccess() {
+        long waitMillis = Math.max(1L, settings.timeout().toMillis());
+        try {
+            if (!modelAccess.tryAcquire(waitMillis, TimeUnit.MILLISECONDS)) {
+                log.warn("Das Modell ist ausgelastet — der Aufruf wurde nicht ausgeführt.");
+                throw new ModelUnavailableException(
+                        "Das Modell ist gerade ausgelastet — bitte später erneut versuchen.");
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new ModelUnavailableException("Der Modellaufruf wurde unterbrochen.", interrupted);
+        }
+    }
+
+    /**
+     * War die Zeitgrenze überschritten?
+     *
+     * <p>Der Client meldet eine Zeitüberschreitung als IOException in der
+     * Ursache des Verbindungsfehlers — je nach Art als Socket-Timeout oder
+     * als HTTP-Timeout.
+     */
+    boolean isTimeout(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.net.SocketTimeoutException
+                    || cause instanceof java.net.http.HttpTimeoutException) {
+                return true;
+            }
+            String message = cause.getMessage();
+            if (message != null && message.toLowerCase(Locale.ROOT).contains("timed out")) {
+                return true;
+            }
+            if (cause.getCause() == cause) {
+                break;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Die Ursache des Fehlers — für das Protokoll.
+     *
+     * <p>Die Meldung der Wurzel nennt den Grund (Zeitüberschreitung,
+     * Verbindung abgelehnt). Sie enthält **nicht** die Modellantwort.
+     */
+    private String reason(Throwable failure) {
+        Throwable cause = failure;
+        while (cause.getCause() != null && cause.getCause() != cause) {
+            cause = cause.getCause();
+        }
+        String message = cause.getMessage();
+        return cause.getClass().getSimpleName() + (message == null ? "" : ": " + message);
     }
 
     /**

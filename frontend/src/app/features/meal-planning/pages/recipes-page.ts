@@ -110,7 +110,7 @@ export class RecipesPage implements OnInit {
           action: 'Das Rezept konnte nicht übernommen werden.',
           conflict: 'Diese Quell-URL ist bereits gespeichert.',
           invalid: 'Die Quell-URL wurde nicht angenommen.',
-          unavailable: 'Für den Vorschlag fehlt der Zugang zum Modell.',
+          unavailable: 'Das Modell ist gerade nicht erreichbar oder hat zu lange gebraucht.',
         }),
       );
     } finally {

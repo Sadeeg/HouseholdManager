@@ -109,7 +109,7 @@ describe('RecipesPage', () => {
     await requestProposal(fixture);
 
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
-    expect(text).toContain('Für den Vorschlag fehlt der Zugang zum Modell.');
+    expect(text).toContain('Das Modell ist gerade nicht erreichbar oder hat zu lange gebraucht.');
     // Kein Rezept gespeichert — der Fehler kommt vor dem Speichern.
     expect(saved).toHaveLength(0);
   });

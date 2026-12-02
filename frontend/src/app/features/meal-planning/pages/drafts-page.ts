@@ -145,7 +145,7 @@ export class DraftsPage implements OnInit {
       this.error.set(
         apiErrorMessage(error, {
           action: 'Der Entwurf konnte nicht erzeugt werden.',
-          unavailable: 'Für die Entwurfserzeugung fehlt der Zugang zum Modell.',
+          unavailable: 'Das Modell ist gerade nicht erreichbar oder hat zu lange gebraucht.',
         }),
       );
     } finally {
@@ -227,7 +227,7 @@ export class DraftsPage implements OnInit {
       this.error.set(
         apiErrorMessage(error, {
           action: 'Das Rezept konnte nicht übernommen werden.',
-          unavailable: 'Für den Vorschlag fehlt der Zugang zum Modell.',
+          unavailable: 'Das Modell ist gerade nicht erreichbar oder hat zu lange gebraucht.',
         }),
       );
     } finally {
