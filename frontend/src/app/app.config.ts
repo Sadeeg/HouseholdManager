@@ -35,6 +35,11 @@ export const appConfig: ApplicationConfig = {
         issuer: OIDC_CONFIG.issuer,
         clientId: OIDC_CONFIG.clientId,
         redirectUri: OIDC_CONFIG.redirectUri,
+        // Der Token-Endpunkt läuft über den eigenen Origin (`/oidc/token`):
+        // der Provider antwortet auf den Aufruf nicht mit CORS-Kopfzeilen, der
+        // Browser blockiert die Erneuerung des Access-Tokens sonst. nginx
+        // reicht den Aufruf weiter (siehe `frontend/nginx.conf`).
+        tokenEndpoint: OIDC_CONFIG.tokenEndpoint,
         scope: OIDC_CONFIG.scope,
         responseType: 'code',
         showDebugInformation: false,
@@ -48,12 +53,29 @@ export const appConfig: ApplicationConfig = {
      * wartet vergeblich auf das Discovery-Event — der Klick tut dann nichts.
      * `loadDiscoveryDocumentAndTryLogin()` lädt es und verarbeitet zugleich
      * einen Callback (Code im URL), falls einer vorliegt.
+     *
+     * Das Discovery-Dokument setzt den Token-Endpunkt auf die Adresse des
+     * Providers. Der Browser darf dorthin aber **keinen** POST senden: der
+     * Provider antwortet ohne CORS-Kopfzeilen, die Erneuerung des
+     * Access-Tokens scheitert und die Sitzung endet nach 15 Minuten mit 401.
+     * Deshalb wird der Endpunkt nach **jedem** Laden des Dokuments auf den
+     * eigenen Origin (`/oidc/token`) gesetzt — nginx reicht ihn weiter.
      */
-    provideAppInitializer(() =>
-      inject(OAuthService)
+    provideAppInitializer(() => {
+      const oauthService = inject(OAuthService);
+      oauthService.events.subscribe((event) => {
+        if (event.type === 'discovery_document_loaded') {
+          oauthService.tokenEndpoint = OIDC_CONFIG.tokenEndpoint;
+        }
+      });
+      return oauthService
         .loadDiscoveryDocumentAndTryLogin()
-        .catch(() => false),
-    ),
+        .then(() => {
+          oauthService.tokenEndpoint = OIDC_CONFIG.tokenEndpoint;
+          return true;
+        })
+        .catch(() => false);
+    }),
 
     // HTTP mit Bearer-Token für die eigene API
     provideHttpClient(withInterceptors([authInterceptor])),

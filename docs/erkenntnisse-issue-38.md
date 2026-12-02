@@ -100,6 +100,35 @@ Lehren als Regeln überführen.
   „Wo klickt der Nutzer das an?" — ein vorhandener Endpunkt ist kein
   UI-Einstieg.
 
+### 1.10 Die Token-Erneuerung scheiterte am CORS-Verbot des Browsers
+
+- **Symptom:** Nach 15 Minuten (Lebensdauer des Access-Tokens) antwortete
+  die Oberfläche mit Fehlern — jeder API-Aufruf endete mit 401, obwohl der
+  Nutzer angemeldet war. Im Browser-Konsole stand:
+  `Access to fetch at 'https://cloud.deeg-mail.de/apps/oidc/token' … has
+  been blocked by CORS policy`.
+- **Ursache:** Der Identity Provider antwortet auf den Token-Aufruf **ohne
+  CORS-Kopfzeilen**. Ein Browser darf dorthin keinen POST senden — die
+  Erneuerung des Access-Tokens schlägt deshalb **immer** fehl, sobald sie
+  nötig wird. Die Entdeckung des Dokuments (`/.well-known/openid-configuration`)
+  ist davon nicht betroffen: ein GET mit `Accept: application/json` wird
+  vom Provider sogar ausdrücklich erlaubt.
+- **Nachbesserung:** Der Token-Endpunkt läuft über den **eigenen Origin**
+  (`/oidc/token`); nginx reicht den Aufruf an den Provider weiter. Weil das
+  Discovery-Dokument den Endpunkt wieder auf die Provider-Adresse setzt,
+  wird er nach **jedem** Laden des Dokuments erneut überschrieben
+  (`app.config.ts`, Ereignis `discovery_document_loaded`).
+- **Nachweis:** Im Browser: `POST /oidc/token` → HTTP 400 `invalid_grant`
+  (die Antwort kommt vom Provider), **keine** CORS-Fehler; mit abgelaufenem
+  Token trägt der anschließende API-Aufruf den **neuen** Token
+  (`Bearer NEUER-TOKEN`).
+- **Lehre:** Ein Token-Aufruf ist ein **Schreibzugriff**. Läuft er über
+  einen fremden Origin, braucht der Provider CORS-Kopfzeilen — sonst
+  scheitert er im Browser, während `curl` weiterhin Erfolg meldet. Im
+  Betrieb heißt das: **alle** Token-Aufrufe über den eigenen Origin
+  bündeln (Reverse-Proxy) und den Endpunkt nach jedem Discovery-Laden
+  erneut setzen.
+
 ---
 
 ## 2. Lehren ohne Fehler (Vorkehrungen)
