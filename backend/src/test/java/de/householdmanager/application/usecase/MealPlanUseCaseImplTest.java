@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import de.householdmanager.application.port.in.MealPlanUseCase.DraftView;
+import de.householdmanager.application.port.in.MealPlanUseCase.PlanEntryView;
 import de.householdmanager.application.port.in.MealPlanUseCase.PlanView;
 import de.householdmanager.application.port.out.PlanningModel.ProposedMeal;
 import de.householdmanager.domain.model.DraftNotReleasableException;
@@ -325,23 +326,41 @@ class MealPlanUseCaseImplTest {
     // --- AC35, AC36: der ausgefallene Abend ------------------------------------------------------
 
     @Test
-    void skip_shiftsTheDishesAndKeepsSevenEvenings() {
+    void skip_emptiesTheEveningAndKeepsSevenEvenings() {
         givenActivePlan();
 
         PlanView plan = useCase.getActivePlan(MEMBER, HOUSEHOLD).orElseThrow();
         long second = plan.entries().get(1).id();
-        String titleOfSecond = plan.entries().get(1).title();
-        String titleOfThird = plan.entries().get(2).title();
+        // Die Rezeptkennungen sind eindeutig — die Titel wiederholen sich in den
+        // Testdaten, deshalb wird auf den Rezepten geprüft.
+        List<Long> recipeIdsBefore = plan.entries().stream().map(PlanEntryView::recipeId).toList();
 
         PlanView skipped = useCase.skipEvening(MEMBER, HOUSEHOLD, second);
 
         assertThat(skipped.entries()).hasSize(7);
-        assertThat(skipped.entries().get(1).skipped()).isTrue();
-        assertThat(skipped.entries().get(1).recipeId()).isNull();
-        // Das Gericht des ausgefallenen Abends rückt einen Tag weiter …
-        assertThat(skipped.entries().get(2).title()).isEqualTo(titleOfSecond);
-        // … und die Gerichte der folgenden Abende rücken ebenfalls einen Tag weiter.
-        assertThat(skipped.entries().get(3).title()).isEqualTo(titleOfThird);
+        // Genau ein Abend trägt kein Gericht — die Folge bleibt geschlossen (AC36).
+        assertThat(skipped.entries()).filteredOn(entry -> entry.recipeId() == null).hasSize(1);
+        assertThat(skipped.entries()).filteredOn(entry -> entry.recipeId() != null).hasSize(6);
+        // Der letzte Abend bleibt leer.
+        PlanEntryView last = skipped.entries().get(6);
+        assertThat(last.skipped()).isTrue();
+        assertThat(last.recipeId()).isNull();
+        assertThat(last.servings()).isZero();
+        // Die Gerichte der folgenden Abende rücken eine Position nach vorn
+        // (AC35): das Gericht des dritten Abends steht nun auf dem zweiten.
+        assertThat(skipped.entries().stream().map(PlanEntryView::recipeId).toList())
+                .containsExactly(recipeIdsBefore.get(0), recipeIdsBefore.get(2), recipeIdsBefore.get(3),
+                        recipeIdsBefore.get(4), recipeIdsBefore.get(5), recipeIdsBefore.get(6), null);
+        // Das Gericht des ausgefallenen Abends entfällt: das Rezept kommt
+        // danach genau einmal weniger vor, alle übrigen bleiben unberührt.
+        long skippedRecipeBefore = recipeIdsBefore.stream()
+                .filter(recipeId -> recipeId.equals(recipeIdsBefore.get(1))).count();
+        long skippedRecipeAfter = skipped.entries().stream()
+                .map(PlanEntryView::recipeId)
+                .filter(recipeId -> recipeId != null && recipeId.equals(recipeIdsBefore.get(1))).count();
+        assertThat(skippedRecipeAfter).isEqualTo(skippedRecipeBefore - 1);
+        // Jeder Abend behält seine Kennung — keine Kennung wird doppelt vergeben.
+        assertThat(skipped.entries()).extracting(PlanEntryView::id).doesNotHaveDuplicates();
     }
 
     // --- AC52: das Gericht ersetzen ---------------------------------------------------------------

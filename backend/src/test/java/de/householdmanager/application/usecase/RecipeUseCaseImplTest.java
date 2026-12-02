@@ -7,6 +7,7 @@ import de.householdmanager.application.port.in.MembershipUseCase;
 import de.householdmanager.application.port.in.MembershipUseCase.MemberView;
 import de.householdmanager.application.port.in.RecipeUseCase.ImportProposalView;
 import de.householdmanager.application.port.in.RecipeUseCase.IngredientCommand;
+import de.householdmanager.application.port.in.RecipeUseCase.IngredientView;
 import de.householdmanager.application.port.in.RecipeUseCase.IngredientProposalView;
 import de.householdmanager.application.port.in.RecipeUseCase.NoteView;
 import de.householdmanager.application.port.in.RecipeUseCase.RecipeCommand;
@@ -151,6 +152,40 @@ class RecipeUseCaseImplTest {
         assertThatThrownBy(() -> useCase.saveRecipe(MEMBER, HOUSEHOLD, withoutName))
                 .isInstanceOf(InvalidRecipeException.class);
         assertThat(recipes.saved).isEmpty();
+    }
+
+    // --- K2: die bestätigten Werte weichen vom Vorschlag des Modells ab ------------
+
+    @Test
+    void saveRecipe_savesTheConfirmedValuesInsteadOfTheProposal() {
+        givenTheModelProposes("Carbonara", 4, 20, 45,
+                new ProposedIngredient("Spaghetti", new BigDecimal("500"), "g", null,
+                        new BigDecimal("2.50"), RecipeCategory.GROCERIES));
+
+        // Der Vorschlag nennt 500 g zu 2,50 — bestätigt werden korrigierte Werte.
+        RecipeCommand corrected = new RecipeCommand(SOURCE_URL, "Carbonara nach Oma", 6, 25, 60, null,
+                List.of(new IngredientCommand("Spaghetti", new BigDecimal("750"), "g", "nach Packung",
+                        new BigDecimal("3.90"), RecipeCategory.GROCERIES)),
+                List.of());
+
+        RecipeView saved = useCase.saveRecipe(MEMBER, HOUSEHOLD, corrected);
+
+        assertThat(saved.title()).isEqualTo("Carbonara nach Oma");
+        assertThat(saved.baseServings()).isEqualTo(6);
+        assertThat(saved.activeMinutes()).isEqualTo(25);
+        assertThat(saved.totalMinutes()).isEqualTo(60);
+        assertThat(saved.ingredients()).hasSize(1);
+        IngredientView ingredient = saved.ingredients().get(0);
+        assertThat(ingredient.name()).isEqualTo("Spaghetti");
+        assertThat(ingredient.amount()).isEqualByComparingTo("750");
+        assertThat(ingredient.unit()).isEqualTo("g");
+        assertThat(ingredient.note()).isEqualTo("nach Packung");
+        assertThat(ingredient.price()).isEqualByComparingTo("3.90");
+        // Der Bestand trägt die bestätigten Werte, nicht die des Vorschlags.
+        Recipe stored = recipes.saved.get(0);
+        assertThat(stored.title()).isEqualTo("Carbonara nach Oma");
+        assertThat(stored.ingredients().get(0).amount()).isEqualByComparingTo("750");
+        assertThat(stored.ingredients().get(0).price()).isEqualByComparingTo("3.90");
     }
 
     // --- AC4: Quell-URL und Basisportionenzahl ---------------------------------------

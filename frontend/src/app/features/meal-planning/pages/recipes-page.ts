@@ -3,7 +3,7 @@ import { Router } from '@angular/router';
 
 import { apiErrorMessage } from '../data/api-error';
 import { RecipeData } from '../data/recipe-data';
-import { RecipeImportProposal } from '../model/recipe.model';
+import { ConfirmedIngredient, RecipeImportProposal } from '../model/recipe.model';
 import { RecipeImport } from '../ui/recipe-import';
 import { RecipeImportConfirm } from '../ui/recipe-import-confirm';
 import { RecipeList } from '../ui/recipe-list';
@@ -124,6 +124,7 @@ export class RecipesPage implements OnInit {
     baseServings: number;
     activeMinutes: number;
     totalMinutes: number;
+    ingredients: readonly ConfirmedIngredient[];
   }): Promise<void> {
     const proposal = this.proposal();
     if (proposal === null) {
@@ -139,14 +140,8 @@ export class RecipesPage implements OnInit {
         activeMinutes: confirmed.activeMinutes,
         totalMinutes: confirmed.totalMinutes,
         sourceHint: proposal.sourceHint,
-        ingredients: proposal.ingredients.map((ingredient) => ({
-          name: ingredient.name,
-          amount: ingredient.amount,
-          unit: ingredient.unit,
-          note: ingredient.note,
-          price: ingredient.price,
-          category: ingredient.category,
-        })),
+        // Die korrigierten Zutaten gehen zum Backend — nicht der Vorschlag (AC2).
+        ingredients: confirmed.ingredients,
         notes: proposal.hints,
       });
       this.closeImport();

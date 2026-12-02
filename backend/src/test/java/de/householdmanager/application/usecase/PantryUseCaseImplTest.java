@@ -3,6 +3,7 @@ package de.householdmanager.application.usecase;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import de.householdmanager.domain.model.InvalidShoppingListItemException;
 import de.householdmanager.domain.model.PantryMovementReason;
 import de.householdmanager.domain.model.PantryStock;
 import de.householdmanager.domain.model.PantryStockExceededException;
@@ -78,5 +79,23 @@ class PantryUseCaseImplTest {
         assertThat(pantry.findStock(HOUSEHOLD, stock.id()).orElseThrow().amount())
                 .isEqualByComparingTo("1.0");
         assertThat(pantry.movements().get(0).reason()).isEqualTo(PantryMovementReason.CORRECTED);
+    }
+
+    /**
+     * Eine negative Sollmenge ist unzulässig — der Bestand darf nicht negativ
+     * werden, und der Artikel wird dabei benannt (K3).
+     */
+    @Test
+    void correctStock_withANegativeAmount_isRejectedAndNamesTheArticle() {
+        PantryStock stock = pantry.addStock(HOUSEHOLD, "Kartoffeln", "kg", new BigDecimal("2.0"), FIXED_NOW);
+
+        assertThatThrownBy(() -> useCase.correctStock(MEMBER, HOUSEHOLD, stock.id(),
+                new BigDecimal("-1.0")))
+                .isInstanceOf(InvalidShoppingListItemException.class)
+                .hasMessageContaining("negativ");
+
+        // Der Bestand bleibt unverändert.
+        assertThat(pantry.findStock(HOUSEHOLD, stock.id()).orElseThrow().amount())
+                .isEqualByComparingTo("2.0");
     }
 }

@@ -25,7 +25,13 @@ import { Pantry } from '../ui/pantry';
           <button type="button" class="hm-link-action" (click)="reload()">ERNEUT VERSUCHEN</button>
         </p>
       } @else {
-        <app-pantry [stocks]="stocks()" [busy]="busy()" (added)="add($event)" (consumeRequested)="consume($event)" />
+        <app-pantry
+          [stocks]="stocks()"
+          [busy]="busy()"
+          (added)="add($event)"
+          (consumeRequested)="consume($event)"
+          (correctRequested)="correct($event)"
+        />
       }
 
       @if (error(); as message) {
@@ -66,6 +72,18 @@ export class PantryPage implements OnInit {
       () => this.pantryData.consume(change.stock.id, change.amount),
       `Der Verbrauch von „${change.stock.name}" konnte nicht gebucht werden.`,
       `Der Verbrauch von „${change.stock.name}" ist größer als der Bestand.`,
+    );
+  }
+
+  /**
+   * Korrigiert den Bestand von Hand (Scope: „Bestand verändert sich nur über
+   * Abhaken, Verbrauchsbuchung und Korrektur").
+   */
+  protected async correct(change: { stock: PantryStock; amount: number }): Promise<void> {
+    await this.run(
+      () => this.pantryData.correctStock(change.stock.id, change.amount),
+      `Der Bestand von „${change.stock.name}" konnte nicht korrigiert werden.`,
+      `Der Bestand von „${change.stock.name}" wurde nicht angenommen — die Menge darf nicht negativ sein.`,
     );
   }
 

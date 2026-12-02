@@ -15,6 +15,7 @@ import de.householdmanager.domain.model.RuleType;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -48,6 +49,9 @@ class MealPlanRepositoryAdapterTest {
 
     @Autowired
     private HouseholdJpaRepository householdJpaRepository;
+
+    @Autowired
+    private RecipeJpaRepository recipeJpaRepository;
 
     private long household;
 
@@ -104,6 +108,70 @@ class MealPlanRepositoryAdapterTest {
         assertThat(loaded.entries().get(0).servings()).isZero();
     }
 
+    /**
+     * Der ausgefallene Abend: die Gerichte der folgenden Abende rücken eine
+     * Position nach vorn, der letzte Abend bleibt leer. Der Plan umfasst
+     * weiterhin **sieben** Abende, und **kein Gericht geht verloren** (AC35,
+     * AC36) — geprüft gegen die echte Datenbank, nicht gegen eine Attrappe.
+     */
+    @Test
+    void save_afterASkip_keepsSevenEveningsAndLosesNoDish() {
+        MealPlan saved = planAdapter.save(sevenEveningPlan(LocalDate.of(2026, 3, 2)));
+        List<MealPlanEntry> entries = saved.entries();
+        List<Long> recipeIds = entries.stream().map(MealPlanEntry::recipeId).toList();
+
+        // Der ausgefallene Abend (Position 1) entfällt; die Gerichte der
+        // folgenden Abende rücken nach vorn; der letzte Abend bleibt leer.
+        // Jede Zeile behält ihre Kennung — die Zeile des ausgefallenen
+        // Abends wandert auf den letzten Abend und trägt dort kein Gericht.
+        int skippedPosition = 1;
+        List<MealPlanEntry> shifted = new ArrayList<>();
+        for (int position = 0; position < entries.size(); position++) {
+            LocalDate date = saved.periodStart().plusDays(position);
+            if (position < skippedPosition) {
+                MealPlanEntry source = entries.get(position);
+                shifted.add(new MealPlanEntry(source.id(), household, saved.id(), date, source.recipeId(),
+                        source.servings(), position));
+            } else if (position < entries.size() - 1) {
+                MealPlanEntry moved = entries.get(position + 1);
+                shifted.add(new MealPlanEntry(moved.id(), household, saved.id(), date, moved.recipeId(),
+                        moved.servings(), position));
+            } else {
+                MealPlanEntry skipped = entries.get(skippedPosition);
+                shifted.add(new MealPlanEntry(skipped.id(), household, saved.id(), date, null, 0, position));
+            }
+        }
+        planAdapter.save(new MealPlan(saved.id(), household, PlanStatus.ACTIVE, saved.periodStart(),
+                saved.periodEnd(), shifted));
+
+        MealPlan loaded = planAdapter.findActive(household).orElseThrow();
+        assertThat(loaded.entries()).hasSize(7);
+        assertThat(loaded.entries()).filteredOn(entry -> entry.recipeId() == null).hasSize(1);
+        assertThat(loaded.entries()).filteredOn(entry -> entry.recipeId() != null).hasSize(6);
+        // Die Rezepte der übrigen Abende sind unverändert — kein Gericht geht verloren.
+        assertThat(loaded.entries().stream().filter(entry -> entry.recipeId() != null)
+                .map(MealPlanEntry::recipeId)).containsExactlyElementsOf(
+                        recipeIds.stream().filter(id -> !id.equals(recipeIds.get(1))).toList());
+        // Der gerettete Plan trägt die Gerichte in der verschobenen Reihenfolge.
+        assertThat(loaded.entries().get(1).recipeId()).isEqualTo(recipeIds.get(2));
+        assertThat(loaded.entries().get(5).recipeId()).isEqualTo(recipeIds.get(6));
+        assertThat(loaded.entries().get(6).recipeId()).isNull();
+    }
+
+    @Test
+    void save_rejectsDuplicatedEveningIds() {
+        MealPlan saved = planAdapter.save(plan(LocalDate.of(2026, 3, 2)));
+        Long firstEntryId = saved.entries().get(0).id();
+
+        MealPlan duplicated = new MealPlan(saved.id(), household, PlanStatus.ACTIVE, saved.periodStart(),
+                saved.periodEnd(), List.of(
+                        new MealPlanEntry(firstEntryId, household, saved.id(), LocalDate.of(2026, 3, 2), null, 2, 0),
+                        new MealPlanEntry(firstEntryId, household, saved.id(), LocalDate.of(2026, 3, 3), null, 2, 1)));
+
+        assertThatThrownBy(() -> planAdapter.save(duplicated))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
     @Test
     void twoActivePlansInOneHousehold_areRejectedByTheDatabase() {
         planAdapter.save(plan(LocalDate.of(2026, 3, 2)));
@@ -148,6 +216,25 @@ class MealPlanRepositoryAdapterTest {
         List<MealPlanEntry> entries = List.of(
                 new MealPlanEntry(null, household, 0L, periodStart, null, 2, 0),
                 new MealPlanEntry(null, household, 0L, periodStart.plusDays(1), null, 2, 1));
+        return new MealPlan(null, household, PlanStatus.ACTIVE, periodStart, periodStart.plusDays(6), entries);
+    }
+
+    /** Ein Plan mit sieben Abenden und je einem Gericht (sieben eigene Rezepte). */
+    private MealPlan sevenEveningPlan(LocalDate periodStart) {
+        List<MealPlanEntry> entries = new ArrayList<>();
+        for (int position = 0; position < 7; position++) {
+            Long recipeId = recipeJpaRepository.save(RecipeJpaEntity.builder()
+                    .householdId(household)
+                    .sourceUrl("https://example.org/gericht-" + position)
+                    .title("Gericht " + position)
+                    .baseServings(4)
+                    .activeMinutes(30)
+                    .totalMinutes(45)
+                    .createdAt(Instant.parse("2026-01-01T00:00:00Z"))
+                    .build()).getId();
+            entries.add(new MealPlanEntry(null, household, 0L, periodStart.plusDays(position),
+                    recipeId, 2, position));
+        }
         return new MealPlan(null, household, PlanStatus.ACTIVE, periodStart, periodStart.plusDays(6), entries);
     }
 

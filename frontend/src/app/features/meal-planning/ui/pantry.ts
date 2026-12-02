@@ -12,9 +12,9 @@ import { formatAmount, formatDate } from '../model/format.model';
 /**
  * Dumb Component (UI-Schicht): der Vorratsbestand (AC47, AC48).
  *
- * Je Artikel die Bestandsmenge; dazu „Zum Vorrat hinzufügen" und „Verbrauch
- * buchen". Eine Verbrauchsbuchung über den Bestand lehnt das Backend ab —
- * der Artikel wird dabei benannt.
+ * Je Artikel die Bestandsmenge; dazu „Zum Vorrat hinzufügen", „Verbrauch
+ * buchen" und „Bestand korrigieren". Eine Verbrauchsbuchung über den Bestand
+ * lehnt das Backend ab — der Artikel wird dabei benannt.
  *
  * Das Component kennt kein Backend: der Bestand kommt per Input, die Aktionen
  * gehen per Output heraus.
@@ -58,6 +58,35 @@ import { formatAmount, formatDate } from '../model/format.model';
                     (click)="consumeRequested.emit({ stock, amount: consumptionOf(stock) })"
                   >
                     Verbrauch buchen
+                  </button>
+                </div>
+                <div class="mp-row">
+                  <div class="mp-field">
+                    <label [attr.for]="'correct-' + stock.id">Sollmenge</label>
+                    <input
+                      [id]="'correct-' + stock.id"
+                      class="hm-input mp-input--number"
+                      inputmode="decimal"
+                      [value]="correctionDrafts()[stock.id] ?? ''"
+                      [attr.aria-invalid]="correctionError(stock.id) !== null"
+                      [attr.aria-describedby]="
+                        correctionError(stock.id) === null ? null : 'correct-' + stock.id + '-error'
+                      "
+                      (input)="onCorrectionInput(stock.id, $event)"
+                    />
+                    @if (correctionError(stock.id); as message) {
+                      <p [id]="'correct-' + stock.id + '-error'" class="mp-field-error" role="alert">
+                        {{ message }}
+                      </p>
+                    }
+                  </div>
+                  <button
+                    type="button"
+                    class="hm-button hm-button--secondary"
+                    [disabled]="busy() || correctionError(stock.id) !== null"
+                    (click)="correct(stock)"
+                  >
+                    Bestand korrigieren
                   </button>
                 </div>
               </li>
@@ -120,6 +149,8 @@ export class Pantry {
 
   readonly added = output<PantryStockDraft>();
   readonly consumeRequested = output<{ stock: PantryStock; amount: number }>();
+  /** Die Korrektur von Hand — die Sollmenge ersetzt den Bestand. */
+  readonly correctRequested = output<{ stock: PantryStock; amount: number }>();
 
   protected readonly model = signal({ name: '', amount: '', unit: '' });
 
@@ -149,6 +180,9 @@ export class Pantry {
 
   /** Die Verbrauchsmengen je Artikel — der Entwurf der Eingabefelder. */
   protected readonly consumptionDrafts = signal<Record<number, string>>({});
+
+  /** Die Sollmengen je Artikel — der Entwurf der Korrekturfelder. */
+  protected readonly correctionDrafts = signal<Record<number, string>>({});
 
   protected readonly formatAmount = formatAmount;
   protected readonly formatDate = formatDate;
@@ -187,5 +221,62 @@ export class Pantry {
       });
       this.model.set({ name: '', amount: '', unit: '' });
     });
+  }
+
+  // --- Die Korrektur von Hand (Scope: „Bestand verändert sich nur über
+  // Abhaken, Verbrauchsbuchung und Korrektur") ---------------------------------------
+
+  protected onCorrectionInput(stockId: number, event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.correctionDrafts.update((drafts) => ({ ...drafts, [stockId]: value }));
+  }
+
+  /**
+   * Der Fehler der Korrektur — eine negative Menge ist unzulässig, eine
+   * nicht-numerische Eingabe ebenso. Ohne Eingabe gibt es keinen Fehler: das
+   * Feld ist dann leer und die Aktion nicht auslösbar.
+   *
+   * <p>Das Feld ist bewusst ein Textfeld (`inputmode="decimal"`) und kein
+   * `type="number"`: bei einer Zahleneingabe verwirft der Browser eine
+   * unzulässige Eingabe stillschweigend, und die Fehlermeldung wäre gar nicht
+   * erreichbar.
+   */
+  protected correctionError(stockId: number): string | null {
+    const raw = (this.correctionDrafts()[stockId] ?? '').trim();
+    if (raw === '') {
+      return null;
+    }
+    const parsed = this.parseAmount(raw);
+    if (parsed === null) {
+      return 'Die Sollmenge ist keine Zahl.';
+    }
+    if (parsed < 0) {
+      return 'Die Sollmenge darf nicht negativ sein.';
+    }
+    return null;
+  }
+
+  /**
+   * Die Zahl der Eingabe — das Komma wird als Dezimaltrenner gelesen. `null`,
+   * wenn die Angabe keine Zahl ist.
+   */
+  private parseAmount(text: string): number | null {
+    const trimmed = text.trim();
+    if (!/^-?\d+([.,]\d+)?$/.test(trimmed)) {
+      return null;
+    }
+    const parsed = Number(trimmed.replace(',', '.'));
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  /** Meldet die Korrektur — der Aufrufer führt sie aus. */
+  protected correct(stock: PantryStock): void {
+    const raw = (this.correctionDrafts()[stock.id] ?? '').trim();
+    const parsed = this.parseAmount(raw);
+    if (parsed === null || parsed < 0) {
+      return;
+    }
+    this.correctRequested.emit({ stock, amount: parsed });
+    this.correctionDrafts.update((drafts) => ({ ...drafts, [stock.id]: '' }));
   }
 }

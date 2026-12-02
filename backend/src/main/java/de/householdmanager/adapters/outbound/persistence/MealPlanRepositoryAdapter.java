@@ -86,6 +86,16 @@ public class MealPlanRepositoryAdapter implements MealPlanRepository {
                 mealPlanEntryJpaRepository.findAllByMealPlanIdOrderByPositionAsc(planId);
         Map<Long, MealPlanEntryJpaEntity> byId = existing.stream()
                 .collect(Collectors.toMap(MealPlanEntryJpaEntity::getId, Function.identity()));
+        // Eine Kennung darf nicht zweimal vergeben werden: sonst schriebe beide
+        // Vorkommen auf dieselbe Zeile und ein Abend verschwände (K1).
+        long duplicateIds = entries.stream()
+                .map(MealPlanEntry::id)
+                .filter(id -> id != null)
+                .distinct()
+                .count();
+        if (duplicateIds < entries.stream().filter(entry -> entry.id() != null).count()) {
+            throw new IllegalStateException("Die Kennungen der Abende müssen eindeutig sein.");
+        }
         Set<Long> kept = new HashSet<>();
         for (MealPlanEntry entry : entries) {
             MealPlanEntryJpaEntity entity = entry.id() == null ? null : byId.get(entry.id());

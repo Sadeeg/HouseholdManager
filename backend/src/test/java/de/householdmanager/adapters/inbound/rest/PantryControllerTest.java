@@ -7,12 +7,14 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import de.householdmanager.application.port.in.CurrentUserPort;
 import de.householdmanager.application.port.in.PantryUseCase;
 import de.householdmanager.application.port.in.PantryUseCase.PantryStockView;
+import de.householdmanager.domain.model.InvalidShoppingListItemException;
 import de.householdmanager.domain.model.PantryStockExceededException;
 import de.householdmanager.domain.model.UserAccount;
 import java.math.BigDecimal;
@@ -80,6 +82,24 @@ class PantryControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"amount\":0.50}"))
                 .andExpect(status().isNoContent());
+    }
+
+    /**
+     * Eine negative Sollmenge wird abgelehnt (K3) — der Bestand darf nicht
+     * negativ werden.
+     */
+    @Test
+    void correctStock_withANegativeAmount_isBadRequest() throws Exception {
+        givenSignedInAs("alice");
+        doThrow(new InvalidShoppingListItemException("Der Bestand darf nicht negativ werden."))
+                .when(pantryUseCase).correctStock(anyString(), anyLong(), anyLong(), any());
+
+        mockMvc.perform(put("/api/households/1/pantry/stocks/3")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":-1.00}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(
+                        org.hamcrest.Matchers.containsString("negativ")));
     }
 
     private void givenSignedInAs(String userId) {

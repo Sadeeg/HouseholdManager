@@ -109,6 +109,22 @@ export interface RecipeImportProposal {
   readonly hints: readonly string[];
 }
 
+/**
+ * Eine bestätigte Zutat — die korrigierten Angaben aus der Importbestätigung.
+ *
+ * Sie entspricht der Zutat, die gespeichert wird: der Name bleibt aus dem
+ * Vorschlag, Menge, Einheit, Abteilung und Preis darf die Oberfläche korrigiert
+ * haben (AC2).
+ */
+export interface ConfirmedIngredient {
+  readonly name: string;
+  readonly amount: number | null;
+  readonly unit: string | null;
+  readonly note: string | null;
+  readonly price: number | null;
+  readonly category: RecipeCategory | null;
+}
+
 /** Die bestätigten Angaben als Auftrag an das Backend. */
 export interface RecipeSaveData {
   readonly sourceUrl: string;
@@ -117,14 +133,7 @@ export interface RecipeSaveData {
   readonly activeMinutes: number;
   readonly totalMinutes: number;
   readonly sourceHint: string | null;
-  readonly ingredients: readonly {
-    readonly name: string;
-    readonly amount: number | null;
-    readonly unit: string | null;
-    readonly note: string | null;
-    readonly price: number | null;
-    readonly category: RecipeCategory | null;
-  }[];
+  readonly ingredients: readonly ConfirmedIngredient[];
   /**
    * Hinweise des Modells werden als eigene Notizen am Rezept gespeichert —
    * das Backend kennt kein separates Feld für die Vorschlagshinweise.

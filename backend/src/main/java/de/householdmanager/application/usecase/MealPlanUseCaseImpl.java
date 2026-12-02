@@ -239,6 +239,32 @@ public class MealPlanUseCaseImpl implements MealPlanUseCase {
         return mealPlanRepository.findActive(householdId).map(this::toPlanView);
     }
 
+    /**
+     * Markiert einen Abend des aktiven Plans als ausgefallen (AC35, AC36).
+     *
+     * <p>Semantik: der Plan ist eine geschlossene Folge von sieben Abenden. Wird
+     * ein Abend als ausgefallen markiert, **entfällt sein Gericht** aus der
+     * Folge und die Gerichte der folgenden Abende **rücken eine Position nach
+     * vorn** — so wie es das Protokoll des Issues festhält („Wird ein Abend
+     * übersprungen, rutscht die Gerichtfolge einen Tag nach hinten; der Plan
+     * bleibt eine geschlossene Folge").
+     *
+     * <p>Der Plan umfasst danach weiterhin **sieben Abende** (AC36): die
+     * Gerichte rücken auf die früheren Abende, und der letzte Abend der Periode
+     * bleibt leer. Genau ein Abend trägt kein Gericht, und **kein Gericht geht
+     * verloren** — außer dem Gericht des ausgefallenen Abends selbst, das
+     * ausfällt.
+     *
+     * <p>Jede **Zeile** behält ihre Kennung: die Zeile des Gerichts wandert mit
+     * dem Gericht auf den früheren Abend, und die Zeile des ausgefallenen
+     * Abends trägt am Ende ohne Rezept und ohne Portionen. Damit wird **keine
+     * Kennung doppelt vergeben** — der Adapter schreibt nie zwei Abende auf
+     * dieselbe Zeile, und kein Gericht geht verloren.
+     *
+     * <p>Damit trägt der Plan je Abend höchstens ein Gericht, und die
+     * Einkaufsliste (aus dem aktiven Plan) führt nur die Gerichte, die
+     * tatsächlich gekocht werden.
+     */
     @Override
     public PlanView skipEvening(String userId, long householdId, long entryId) {
         membershipUseCase.requireMembership(householdId, userId);
@@ -247,20 +273,23 @@ public class MealPlanUseCaseImpl implements MealPlanUseCase {
         int index = indexOf(sorted, entryId);
         List<MealPlanEntry> entries = new ArrayList<>();
         for (int position = 0; position < sorted.size(); position++) {
-            MealPlanEntry source = sorted.get(position);
             LocalDate date = plan.periodStart().plusDays(position);
             if (position < index) {
+                // Die Abende vor dem ausgefallenen Abend behalten ihr Gericht.
+                MealPlanEntry source = sorted.get(position);
                 entries.add(new MealPlanEntry(source.id(), householdId, plan.id(), date, source.recipeId(),
                         source.servings(), position));
-            } else if (position == index) {
-                // Der ausgefallene Abend bleibt leer — der Plan umfasst weiterhin
-                // sieben Abende (AC36).
-                entries.add(new MealPlanEntry(source.id(), householdId, plan.id(), date, null, 0, position));
+            } else if (position < sorted.size() - 1) {
+                // Die Gerichte der folgenden Abende rücken eine Position nach
+                // vorn — jede Zeile wandert mit ihrem Gericht (AC35).
+                MealPlanEntry source = sorted.get(position + 1);
+                entries.add(new MealPlanEntry(source.id(), householdId, plan.id(), date, source.recipeId(),
+                        source.servings(), position));
             } else {
-                // Die Gerichte der folgenden Abende rücken einen Tag weiter (AC35).
-                MealPlanEntry shifted = sorted.get(position - 1);
-                entries.add(new MealPlanEntry(shifted.id(), householdId, plan.id(), date,
-                        shifted.recipeId(), shifted.servings(), position));
+                // Der letzte Abend bleibt leer: die Zeile des ausgefallenen
+                // Abends trägt ihn — ohne Rezept und ohne Portionen (AC36).
+                MealPlanEntry source = sorted.get(index);
+                entries.add(new MealPlanEntry(source.id(), householdId, plan.id(), date, null, 0, position));
             }
         }
         MealPlan updated = new MealPlan(plan.id(), householdId, plan.status(), plan.periodStart(),

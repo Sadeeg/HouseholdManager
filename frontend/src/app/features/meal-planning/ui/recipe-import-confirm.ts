@@ -6,14 +6,43 @@ import {
   output,
   signal,
 } from '@angular/core';
-import { FormField, form, maxLengthError, required, submit, validate } from '@angular/forms/signals';
+import {
+  FormField,
+  applyEach,
+  form,
+  maxLengthError,
+  patternError,
+  required,
+  submit,
+  validate,
+} from '@angular/forms/signals';
 
 import {
+  ConfirmedIngredient,
   IngredientProposal,
+  RECIPE_CATEGORIES,
   RECIPE_CATEGORY_LABELS,
+  RecipeCategory,
   RecipeImportProposal,
 } from '../model/recipe.model';
-import { formatAmount, formatEuro } from '../model/format.model';
+
+/** Die Grenzen des Backends für eine Zutat (Migration `V7__recipe.sql`). */
+const UNIT_MAX_LENGTH = 50;
+
+/**
+ * Der Entwurf einer Zutat im Formular.
+ *
+ * <p>Menge und Preis stehen als Text im Entwurf: so lässt sich eine leere
+ * Angabe von der Zahl 0 unterscheiden und eine unzulässige Eingabe als
+ * Formularfehler melden, statt sie stillschweigend zu übernehmen.
+ */
+interface IngredientDraft {
+  readonly name: string;
+  readonly amount: string;
+  readonly unit: string;
+  readonly category: string;
+  readonly price: string;
+}
 
 /**
  * Dumb Component (UI-Schicht): die Importbestätigung — der Vorschlag des
@@ -23,8 +52,11 @@ import { formatAmount, formatEuro } from '../model/format.model';
  * Korrektur der Angaben und meldet die bestätigten Angaben per Output. Erst
  * nach der Bestätigung wird gespeichert (AC3).
  *
- * „Freigeben" ist erst nach den Korrekturen möglich: der Knopf bleibt
- * gesperrt, solange eine Pflichtangabe fehlt oder unzulässig ist.
+ * Korrigierbar sind je Zutat Menge, Einheit, Abteilung und Preis — der Name
+ * stammt aus dem Vorschlag. Eine leere Angabe in einem Zahlenfeld bedeutet
+ * „unverändert": die Zutat behält dann den Wert des Vorschlags. Eine
+ * unzulässige Zahl, eine zu lange Einheit oder eine fehlende Abteilung sperrt
+ * das Freigeben, bis der Wert stimmt.
  */
 @Component({
   selector: 'app-recipe-import-confirm',
@@ -71,7 +103,7 @@ import { formatAmount, formatEuro } from '../model/format.model';
 
       <div>
         <p class="mp-label">Zutaten</p>
-        @if (proposal().ingredients.length === 0) {
+        @if (drafts().length === 0) {
           <p class="mp-empty">Der Vorschlag nennt keine Zutaten.</p>
         } @else {
           <table class="mp-table">
@@ -79,17 +111,66 @@ import { formatAmount, formatEuro } from '../model/format.model';
               <tr>
                 <th scope="col">Zutat</th>
                 <th scope="col">Menge</th>
+                <th scope="col">Einheit</th>
                 <th scope="col">Abteilung</th>
                 <th scope="col" class="mp-num">Preis</th>
               </tr>
             </thead>
             <tbody>
-              @for (ingredient of proposal().ingredients; track $index) {
+              @for (row of form.ingredients; track $index) {
                 <tr>
-                  <td>{{ ingredient.name }}</td>
-                  <td class="mp-mono">{{ amountOf(ingredient) }}</td>
-                  <td>{{ categoryLabel(ingredient) }}</td>
-                  <td class="mp-num">{{ formatEuro(ingredient.price) }}</td>
+                  <td>{{ row!.name().value() }}</td>
+                  <td>
+                    <input
+                      class="hm-input mp-input--number"
+                      [class.hm-input--invalid]="row!.amount().invalid() && row!.amount().touched()"
+                      [formField]="row!.amount"
+                      [attr.aria-label]="'Menge von ' + row!.name().value()"
+                      inputmode="decimal"
+                    />
+                    @if (row!.amount().invalid() && row!.amount().touched()) {
+                      <p class="mp-field-error" role="alert">{{ row!.amount().errors()[0]?.message }}</p>
+                    }
+                  </td>
+                  <td>
+                    <input
+                      class="hm-input"
+                      [class.hm-input--invalid]="row!.unit().invalid() && row!.unit().touched()"
+                      [formField]="row!.unit"
+                      [attr.aria-label]="'Einheit von ' + row!.name().value()"
+                    />
+                    @if (row!.unit().invalid() && row!.unit().touched()) {
+                      <p class="mp-field-error" role="alert">{{ row!.unit().errors()[0]?.message }}</p>
+                    }
+                  </td>
+                  <td>
+                    <select
+                      class="hm-input"
+                      [class.hm-input--invalid]="row!.category().invalid() && row!.category().touched()"
+                      [formField]="row!.category"
+                      [attr.aria-label]="'Abteilung von ' + row!.name().value()"
+                    >
+                      <option value="">— ohne Abteilung —</option>
+                      @for (category of categories; track category) {
+                        <option [value]="category">{{ categoryLabels[category] }}</option>
+                      }
+                    </select>
+                    @if (row!.category().invalid() && row!.category().touched()) {
+                      <p class="mp-field-error" role="alert">{{ row!.category().errors()[0]?.message }}</p>
+                    }
+                  </td>
+                  <td class="mp-num">
+                    <input
+                      class="hm-input mp-input--number"
+                      [class.hm-input--invalid]="row!.price().invalid() && row!.price().touched()"
+                      [formField]="row!.price"
+                      [attr.aria-label]="'Preis von ' + row!.name().value()"
+                      inputmode="decimal"
+                    />
+                    @if (row!.price().invalid() && row!.price().touched()) {
+                      <p class="mp-field-error" role="alert">{{ row!.price().errors()[0]?.message }}</p>
+                    }
+                  </td>
                 </tr>
               }
             </tbody>
@@ -148,10 +229,17 @@ export class RecipeImportConfirm {
     readonly baseServings: number;
     readonly activeMinutes: number;
     readonly totalMinutes: number;
+    readonly ingredients: readonly ConfirmedIngredient[];
   }>();
   readonly cancelled = output<void>();
 
-  protected readonly model = signal({ title: '', baseServings: 0, activeMinutes: 0, totalMinutes: 0 });
+  protected readonly model = signal({
+    title: '',
+    baseServings: 0,
+    activeMinutes: 0,
+    totalMinutes: 0,
+    ingredients: [] as IngredientDraft[],
+  });
 
   protected readonly form = form(this.model, (schema) => {
     required(schema.title, { message: 'Der Titel fehlt.' });
@@ -162,11 +250,25 @@ export class RecipeImportConfirm {
       }
       return maxLengthError(300, { message: 'Der Titel ist zu lang.' });
     });
+    applyEach(schema.ingredients, (ingredient) => {
+      validate(ingredient.amount, ({ value }) => numberOrError(value(), 'Die Menge muss eine Zahl sein.'));
+      validate(ingredient.unit, ({ value }) => {
+        const text = typeof value() === 'string' ? value().trim() : '';
+        if (text.length <= UNIT_MAX_LENGTH) {
+          return undefined;
+        }
+        return maxLengthError(UNIT_MAX_LENGTH, {
+          message: `Die Einheit darf höchstens ${UNIT_MAX_LENGTH} Zeichen lang sein.`,
+        });
+      });
+      validate(ingredient.price, ({ value }) => numberOrError(value(), 'Der Preis muss eine Zahl sein.'));
+    });
   });
 
   protected readonly titleField = this.form.title;
 
-  protected readonly formatEuro = formatEuro;
+  protected readonly categories = RECIPE_CATEGORIES;
+  protected readonly categoryLabels = RECIPE_CATEGORY_LABELS;
 
   constructor() {
     // Der Vorschlag füllt die Felder — die Korrektur beginnt bei den Werten
@@ -178,31 +280,80 @@ export class RecipeImportConfirm {
         baseServings: proposal.baseServings ?? 0,
         activeMinutes: proposal.activeMinutes ?? 0,
         totalMinutes: proposal.totalMinutes ?? 0,
+        ingredients: proposal.ingredients.map((ingredient) => this.toDraft(ingredient)),
       });
     });
   }
 
-  protected amountOf(ingredient: IngredientProposal): string {
-    const amount = formatAmount(ingredient.amount);
-    if (ingredient.unit === null || ingredient.unit === '') {
-      return amount;
-    }
-    return `${amount} ${ingredient.unit}`;
+  /** Die Zutaten des Vorschlags als Entwurf — die Zahl als Text. */
+  private toDraft(ingredient: IngredientProposal): IngredientDraft {
+    return {
+      name: ingredient.name,
+      amount: ingredient.amount === null ? '' : String(ingredient.amount),
+      unit: ingredient.unit ?? '',
+      category: ingredient.category ?? '',
+      price: ingredient.price === null ? '' : String(ingredient.price),
+    };
   }
 
-  protected categoryLabel(ingredient: IngredientProposal): string {
-    return ingredient.category === null ? '—' : RECIPE_CATEGORY_LABELS[ingredient.category];
+  /** Die Entwürfe — für die Anzeige, ob der Vorschlag Zutaten nennt. */
+  protected drafts(): readonly IngredientDraft[] {
+    return this.model().ingredients;
   }
 
   protected release(): void {
     submit(this.form, async () => {
       const model = this.model();
+      const proposal = this.proposal();
       this.confirmed.emit({
         title: model.title.trim(),
         baseServings: model.baseServings,
         activeMinutes: model.activeMinutes,
         totalMinutes: model.totalMinutes,
+        ingredients: model.ingredients.map((draft, index) =>
+          this.toConfirmed(draft, proposal.ingredients[index]),
+        ),
       });
     });
   }
+
+  /**
+   * Der bestätigte Auftrag je Zutat — eine leere Angabe bedeutet
+   * „unverändert" und übernimmt den Wert des Vorschlags.
+   */
+  private toConfirmed(draft: IngredientDraft, proposed: IngredientProposal): ConfirmedIngredient {
+    return {
+      name: draft.name,
+      amount: this.numberOrNull(draft.amount) ?? proposed.amount,
+      unit: draft.unit.trim() === '' ? proposed.unit : draft.unit.trim(),
+      note: proposed.note,
+      price: this.numberOrNull(draft.price) ?? proposed.price,
+      category: draft.category === '' ? proposed.category : (draft.category as RecipeCategory),
+    };
+  }
+
+  /** Die Zahl im Entwurf — `null`, wenn das Feld leer ist. */
+  private numberOrNull(text: string): number | null {
+    const trimmed = text.trim();
+    if (trimmed === '') {
+      return null;
+    }
+    const value = Number(trimmed.replace(',', '.'));
+    return Number.isFinite(value) ? value : null;
+  }
+}
+
+/**
+ * Die Zahl im Entwurf — leer ist erlaubt (unverändert), alles andere muss
+ * eine nichtnegative Zahl sein.
+ */
+function numberOrError(text: string, message: string) {
+  const trimmed = text.trim();
+  if (trimmed === '') {
+    return undefined;
+  }
+  if (/^\d+([.,]\d+)?$/.test(trimmed)) {
+    return undefined;
+  }
+  return patternError(/^\d+([.,]\d+)?$/, { message });
 }
