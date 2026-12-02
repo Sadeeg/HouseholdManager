@@ -300,6 +300,32 @@ Lehren als Regeln überführen.
   und eine **Netzvariante** (IPv4 zuerst in Containern ohne IPv6-Route).
   Beides gehört in die **Konfiguration**, nicht in den Anwendungscode.
 
+### 1.10 Die Rezeptdetailseite blieb leer (vorbestehender Fehler)
+
+- **Symptom:** Nach dem Klick auf „Ansehen" wechselte die URL auf
+  `/essenplanung/rezepte/{id}` — und die Seite zeigte **nur** „Zurück zu den
+  Rezepten". Kein Rezept, kein Ladezustand, kein Fehlerzustand. Es ging
+  **keine** Anfrage raus (weder im Browser noch im nginx- oder Backend-Log).
+- **Ursache:** `RecipeDetailData` ist ein route-scoped Provider der Route
+  `rezepte/:recipeId`. Sein Injector liegt **unterhalb** des
+  Outlet-Injektoren; der dort injizierte `ActivatedRoute` war deshalb die
+  **Root-Route** statt der Route mit dem Parameter. `recipeId` blieb `null`,
+  die URL-Funktion des `httpResource` lieferte `undefined`, die Ressource
+  feuerte nie: kein Laden, kein Fehler, kein Rezept.
+- **Nachbesserung:** Der Service liest den Parameter aus dem Router-Zustand
+  (`router.routerState.snapshot`) und nach jedem `NavigationEnd` neu.
+- **Nachweis:** `pages/recipe-detail-page-data.spec.ts` rendert die Seite über
+  einen **echten** Router mit den **echten** Feature-Routen und dem echten
+  `RecipeDetailData`; er prüft `httpMock.expectOne('/api/households/4/recipes/8')`
+  und die Anzeige. Mit dem alten Code fallen alle fünf Tests durch
+  („Expected one matching request … found none").
+- **Lehre:** Ein route-scoped Provider sieht **nicht** die Route, für die er
+  providiert ist — er sieht den `ActivatedRoute` des **Outlet-Injektoren**.
+  Wer einen Routenparameter braucht, liest ihn aus dem **Router-Zustand**
+  oder holt sich den `ActivatedRoute` der Kindroute aus dem Komponenten-
+  Injector. Und: Ein **Attrappen**-Data-Service findet diesen Fehler nicht —
+  der Beweis braucht den echten Router und die echte Datenquelle.
+
 ---
 
 ## 3. Offen (Phase 2)
