@@ -46,7 +46,7 @@ export class PantryPage implements OnInit {
 
   protected readonly stocks = computed(() => this.pantryData.stocks.value() ?? []);
   protected readonly loading = computed(() => this.pantryData.stocks.isLoading());
-  protected readonly failed = computed(() => this.pantryData.stocks.error() !== null);
+  protected readonly failed = computed(() => this.pantryData.stocks.error() != null);
 
   /** Läuft eine Aktion? */
   protected readonly busy = signal(false);

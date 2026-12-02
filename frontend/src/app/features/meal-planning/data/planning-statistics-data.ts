@@ -34,7 +34,7 @@ export class PlanningStatisticsData {
    * dann leer, statt die aufrufende Seite zu zerreißen.
    */
   readonly periods = computed(() =>
-    this.statistics.error() !== null
+    this.statistics.error() != null
       ? []
       : [...(this.statistics.value() ?? [])].sort((a, b) => b.periodStart.localeCompare(a.periodStart)),
   );

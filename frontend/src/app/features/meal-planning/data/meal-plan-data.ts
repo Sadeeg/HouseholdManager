@@ -34,7 +34,7 @@ export class MealPlanData {
 
   /** Gibt es einen aktiven Plan? */
   readonly hasPlan = computed(() =>
-    this.plan.error() !== null ? false : (this.plan.value() ?? null) !== null,
+    this.plan.error() != null ? false : (this.plan.value() ?? null) !== null,
   );
 
   private readonly visited = signal(false);

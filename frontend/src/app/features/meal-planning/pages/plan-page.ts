@@ -71,13 +71,13 @@ export class PlanPage implements OnInit {
 
   protected readonly plan = computed(() => this.planData.plan.value() ?? null);
   protected readonly loading = computed(() => this.planData.plan.isLoading());
-  protected readonly failed = computed(() => this.planData.plan.error() !== null);
+  protected readonly failed = computed(() => this.planData.plan.error() != null);
 
   /** Die Rezepte des Haushalts — als Ersatz für einen Abend (AC52). */
   protected readonly recipes = computed(() =>
     // Im Fehlerfall liefert der Resource-Stand keinen Wert — dann bleibt die
     // Auswahl leer, statt die Anzeige zu zerreißen.
-    this.recipeData.recipes.error() !== null ? [] : (this.recipeData.recipes.value() ?? []),
+    this.recipeData.recipes.error() != null ? [] : (this.recipeData.recipes.value() ?? []),
   );
 
   /** Der Entwurf, der auf seine Freigabe wartet — im Leerzustand benannt. */

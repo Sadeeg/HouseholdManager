@@ -35,17 +35,17 @@ export class ShoppingListData {
    * dann leer, statt die aufrufende Seite zu zerreißen.
    */
   readonly items = computed(() =>
-    this.list.error() !== null ? [] : (this.list.value()?.items ?? []),
+    this.list.error() != null ? [] : (this.list.value()?.items ?? []),
   );
 
   /** Die Summen je Abteilung — vom Server berechnet (AC39). */
   readonly categorySums = computed(() =>
-    this.list.error() !== null ? [] : (this.list.value()?.categorySums ?? []),
+    this.list.error() != null ? [] : (this.list.value()?.categorySums ?? []),
   );
 
   /** Die Summe der ganzen Liste — vom Server berechnet (AC39). */
   readonly total = computed(() =>
-    this.list.error() !== null ? null : (this.list.value()?.total ?? null),
+    this.list.error() != null ? null : (this.list.value()?.total ?? null),
   );
 
   private readonly visited = signal(false);

@@ -33,7 +33,7 @@ export class StatisticsPage implements OnInit {
 
   protected readonly periods = computed(() => this.statisticsData.periods());
   protected readonly loading = computed(() => this.statisticsData.statistics.isLoading());
-  protected readonly failed = computed(() => this.statisticsData.statistics.error() !== null);
+  protected readonly failed = computed(() => this.statisticsData.statistics.error() != null);
 
   protected reload(): void {
     this.statisticsData.reload();

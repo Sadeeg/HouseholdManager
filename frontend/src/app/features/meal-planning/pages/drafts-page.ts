@@ -92,7 +92,7 @@ export class DraftsPage implements OnInit {
 
   protected readonly drafts = computed(() => this.draftData.openDrafts());
   protected readonly loading = computed(() => this.draftData.drafts.isLoading());
-  protected readonly failed = computed(() => this.draftData.drafts.error() !== null);
+  protected readonly failed = computed(() => this.draftData.drafts.error() != null);
 
   /** Der gerade geprüfte Entwurf. */
   protected readonly selectedId = signal<number | null>(null);

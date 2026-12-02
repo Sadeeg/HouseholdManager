@@ -48,7 +48,7 @@ export class RulesPage implements OnInit {
 
   protected readonly rules = computed(() => this.ruleData.rules.value() ?? []);
   protected readonly loading = computed(() => this.ruleData.rules.isLoading());
-  protected readonly failed = computed(() => this.ruleData.rules.error() !== null);
+  protected readonly failed = computed(() => this.ruleData.rules.error() != null);
 
   /** Läuft das Speichern? */
   protected readonly saving = signal(false);

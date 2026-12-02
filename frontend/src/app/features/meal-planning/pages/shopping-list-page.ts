@@ -72,7 +72,7 @@ export class ShoppingListPage implements OnInit {
   protected readonly categorySums = computed(() => this.listData.categorySums());
   protected readonly total = computed(() => this.listData.total());
   protected readonly loading = computed(() => this.listData.list.isLoading());
-  protected readonly failed = computed(() => this.listData.list.error() !== null);
+  protected readonly failed = computed(() => this.listData.list.error() != null);
 
   /** Läuft eine Aktion? */
   protected readonly busy = signal(false);

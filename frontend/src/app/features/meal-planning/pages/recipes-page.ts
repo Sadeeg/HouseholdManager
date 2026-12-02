@@ -71,7 +71,7 @@ export class RecipesPage implements OnInit {
 
   protected readonly recipes = computed(() => this.recipeData.recipes.value() ?? []);
   protected readonly loading = computed(() => this.recipeData.recipes.isLoading());
-  protected readonly failed = computed(() => this.recipeData.recipes.error() !== null);
+  protected readonly failed = computed(() => this.recipeData.recipes.error() != null);
 
   /** Läuft die Übernahme (Vorschlag holen oder speichern)? */
   protected readonly busy = signal(false);

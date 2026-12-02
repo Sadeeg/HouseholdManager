@@ -61,7 +61,7 @@ export class RecipeDetailPage implements OnInit {
 
   protected readonly recipe = computed(() => this.detailData.recipe.value() ?? null);
   protected readonly loading = computed(() => this.detailData.recipe.isLoading());
-  protected readonly failed = computed(() => this.detailData.recipe.error() !== null);
+  protected readonly failed = computed(() => this.detailData.recipe.error() != null);
 
   /** Läuft eine Aktion? */
   protected readonly busy = signal(false);

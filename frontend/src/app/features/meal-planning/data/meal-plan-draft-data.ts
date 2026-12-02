@@ -38,7 +38,7 @@ export class MealPlanDraftData {
    * dann leer, statt die aufrufende Seite zu zerreißen.
    */
   readonly openDrafts = computed(() =>
-    this.drafts.error() !== null
+    this.drafts.error() != null
       ? []
       : [...(this.drafts.value() ?? [])].sort((a, b) => b.periodStart.localeCompare(a.periodStart)),
   );
