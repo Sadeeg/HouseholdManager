@@ -11,10 +11,14 @@ import de.householdmanager.domain.model.DraftNotReleasableException;
 import de.householdmanager.domain.model.DraftStatus;
 import de.householdmanager.domain.model.Household;
 import de.householdmanager.domain.model.HouseholdRule;
+import de.householdmanager.domain.model.InvalidRecipeException;
 import de.householdmanager.domain.model.MealPlan;
+import de.householdmanager.domain.model.MealPlanDraft;
+import de.householdmanager.domain.model.MealPlanDraftEntry;
 import de.householdmanager.domain.model.ModelUnavailableException;
 import de.householdmanager.domain.model.Recipe;
 import de.householdmanager.domain.model.RecipeCategory;
+import de.householdmanager.domain.model.RecipeImportFailedException;
 import de.householdmanager.domain.model.RecipeIngredient;
 import de.householdmanager.domain.model.RuleType;
 import java.math.BigDecimal;
@@ -22,6 +26,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -109,7 +114,9 @@ class MealPlanUseCaseImplTest {
         DraftView draft = useCase.createDraft(MEMBER, HOUSEHOLD);
 
         assertThat(draft.entries().get(0).recipeMissing()).isTrue();
-        assertThat(draft.entries().get(0).sourceUrl()).isEqualTo("https://example.org/neu");
+        // Die erfundene Adresse des Modells gelangt nicht in den Entwurf
+        // (Issue #45).
+        assertThat(draft.entries().get(0).sourceUrl()).isNull();
         assertThat(draft.entries().get(1).recipeMissing()).isFalse();
     }
 
@@ -398,13 +405,12 @@ class MealPlanUseCaseImplTest {
 
     @Test
     void importDraftRecipe_importsTheSourceAndLinksTheRecipeToTheEvening() {
-        model.setProposal(List.of(new ProposedMeal("Neues Gericht", null, "https://example.org/neu", 2),
-                new ProposedMeal("Kartoffelauflauf", 1L, null, 2), new ProposedMeal("Kartoffelauflauf", 1L, null, 2),
-                new ProposedMeal("Kartoffelauflauf", 1L, null, 2), new ProposedMeal("Kartoffelauflauf", 1L, null, 2),
-                new ProposedMeal("Kartoffelauflauf", 1L, null, 2), new ProposedMeal("Kartoffelauflauf", 1L, null, 2)));
+        model.setProposal(proposalWithANewDish("Kartoffelauflauf", "https://example.org/auflauf"));
         DraftView draft = useCase.createDraft(MEMBER, HOUSEHOLD);
         long entryId = draft.entries().get(0).id();
         assertThat(draft.entries().get(0).recipeMissing()).isTrue();
+        // Das Rezept zur Quelle ist gelöscht — die Quelle muss gelesen werden.
+        recipes.delete(HOUSEHOLD, 1L);
 
         DraftView after = useCase.importDraftRecipe(MEMBER, HOUSEHOLD, draft.id(), entryId);
 
@@ -412,11 +418,110 @@ class MealPlanUseCaseImplTest {
         assertThat(after.entries().get(0).recipeMissing()).isFalse();
         assertThat(after.entries().get(0).recipeId()).isNotNull();
         // Die Quelle des Gerichts wurde abgeholt und als Rezept bestätigt.
-        assertThat(recipeUse.proposedUrls()).containsExactly("https://example.org/neu");
+        assertThat(recipeUse.proposedUrls()).containsExactly("https://example.org/auflauf");
         assertThat(recipeUse.saved()).extracting(command -> command.sourceUrl())
-                .containsExactly("https://example.org/neu");
+                .containsExactly("https://example.org/auflauf");
         // Und der Entwurf ist gespeichert: der Zustand überlebt das Neuladen.
         assertThat(useCase.getDraft(MEMBER, HOUSEHOLD, draft.id()).entries().get(0).recipeMissing()).isFalse();
+    }
+
+    // --- Issue #45: die Übernahme endet nie mit 503 -----------------------------------------
+
+    @Test
+    void importDraftRecipe_linksTheRecipeThatAlreadyExistsForTheSource() {
+        model.setProposal(proposalWithANewDish("Kartoffelauflauf", "https://example.org/auflauf"));
+        DraftView draft = useCase.createDraft(MEMBER, HOUSEHOLD);
+        long entryId = draft.entries().get(0).id();
+
+        DraftView after = useCase.importDraftRecipe(MEMBER, HOUSEHOLD, draft.id(), entryId);
+
+        assertThat(after.entries().get(0).recipeMissing()).isFalse();
+        // Das vorhandene Rezept wird verknüpft — kein zweites Rezept, kein Modellaufruf.
+        assertThat(after.entries().get(0).recipeId()).isEqualTo(1L);
+        assertThat(recipeUse.saved()).isEmpty();
+        assertThat(recipeUse.generatedTitles()).isEmpty();
+        assertThat(recipeUse.modelCalls()).isZero();
+    }
+
+    @Test
+    void importDraftRecipe_withoutASource_composesTheRecipeFromTheDishTitle() {
+        model.setProposal(proposalWithANewDish("Neues Gericht", null));
+        DraftView draft = useCase.createDraft(MEMBER, HOUSEHOLD);
+        long entryId = draft.entries().get(0).id();
+
+        DraftView after = useCase.importDraftRecipe(MEMBER, HOUSEHOLD, draft.id(), entryId);
+
+        assertThat(after.entries().get(0).recipeMissing()).isFalse();
+        assertThat(after.entries().get(0).recipeId()).isNotNull();
+        // Das Rezept entsteht aus dem Gerichtstitel — ohne Quelle.
+        assertThat(recipeUse.generatedTitles()).containsExactly("Neues Gericht");
+        assertThat(recipeUse.saved()).isEmpty();
+        // Genau ein Modellaufruf je Übernahme.
+        assertThat(recipeUse.modelCalls()).isEqualTo(1);
+    }
+
+    @Test
+    void importDraftRecipe_withAnUnreachableSource_composesTheRecipeFromTheDishTitle() {
+        model.setProposal(proposalWithANewDish("Kartoffelauflauf", "https://example.org/auflauf"));
+        DraftView draft = useCase.createDraft(MEMBER, HOUSEHOLD);
+        long entryId = draft.entries().get(0).id();
+        recipes.delete(HOUSEHOLD, 1L);
+        recipeUse.failProposal(new RecipeImportFailedException("Die Rezeptquelle konnte nicht gelesen werden."));
+
+        DraftView after = useCase.importDraftRecipe(MEMBER, HOUSEHOLD, draft.id(), entryId);
+
+        // Kein 503: die Quelle gilt als „keine Quelle“ — das Rezept entsteht aus dem Titel.
+        assertThat(after.entries().get(0).recipeMissing()).isFalse();
+        assertThat(recipeUse.generatedTitles()).containsExactly("Kartoffelauflauf");
+        assertThat(recipeUse.saved()).isEmpty();
+        assertThat(recipeUse.modelCalls()).isEqualTo(1);
+    }
+
+    @Test
+    void importDraftRecipe_withoutSourceAndWithoutTitle_reportsAFachfehler() {
+        MealPlanDraftEntry entry = new MealPlanDraftEntry(null, HOUSEHOLD, 0L, TODAY.plusDays(1), null,
+                null, null, 2, 0);
+        MealPlanDraft draft = drafts.save(new MealPlanDraft(null, HOUSEHOLD, DraftStatus.OPEN,
+                TODAY.plusDays(1), TODAY.plusDays(7), BigDecimal.ZERO, BigDecimal.ZERO,
+                List.of(entry), List.of()));
+
+        assertThatThrownBy(() -> useCase.importDraftRecipe(MEMBER, HOUSEHOLD, draft.id(),
+                draft.entries().get(0).id()))
+                .isInstanceOf(InvalidRecipeException.class)
+                .hasMessageContaining("weder eine erreichbare Quelle noch ein Titel");
+    }
+
+    @Test
+    void importDraftRecipe_whenTheModelFails_reportsTheOutage() {
+        model.setProposal(proposalWithANewDish("Neues Gericht", null));
+        DraftView draft = useCase.createDraft(MEMBER, HOUSEHOLD);
+        long entryId = draft.entries().get(0).id();
+        recipeUse.failGeneration(new ModelUnavailableException("Das Modell ist nicht erreichbar."));
+
+        assertThatThrownBy(() -> useCase.importDraftRecipe(MEMBER, HOUSEHOLD, draft.id(), entryId))
+                .isInstanceOf(ModelUnavailableException.class);
+    }
+
+    // --- Issue #45: der Entwurf trägt nur eine Quelle des Haushalts -------------------------
+
+    @Test
+    void createDraft_keepsTheSourceOfARecipeOfTheHousehold() {
+        model.setProposal(proposalWithANewDish("Kartoffelauflauf", "https://example.org/auflauf"));
+
+        DraftView draft = useCase.createDraft(MEMBER, HOUSEHOLD);
+
+        // Die Quelle gehört zu einem Rezept des Haushalts — sie bleibt im Entwurf.
+        assertThat(draft.entries().get(0).sourceUrl()).isEqualTo("https://example.org/auflauf");
+    }
+
+    @Test
+    void createDraft_dropsAnInventedSourceUrl() {
+        model.setProposal(proposalWithANewDish("Neues Gericht", "https://chefkoch.de/erfunden-4711"));
+
+        DraftView draft = useCase.createDraft(MEMBER, HOUSEHOLD);
+
+        // Die erfundene Adresse gehört zu keinem Rezept des Haushalts.
+        assertThat(draft.entries().get(0).sourceUrl()).isNull();
     }
 
     // --- Hilfen ---------------------------------------------------------------------------------
@@ -458,6 +563,16 @@ class MealPlanUseCaseImplTest {
         List<ProposedMeal> meals = new java.util.ArrayList<>();
         for (Long recipeId : recipeIds) {
             meals.add(new ProposedMeal("Kartoffelauflauf", recipeId, null, 2));
+        }
+        return meals;
+    }
+
+    /** Sieben Gerichte: vorne ein neues Gericht (ohne Rezept), dahinter der Bestand. */
+    private List<ProposedMeal> proposalWithANewDish(String title, String sourceUrl) {
+        List<ProposedMeal> meals = new ArrayList<>();
+        meals.add(new ProposedMeal(title, null, sourceUrl, 2));
+        for (int position = 1; position < 7; position++) {
+            meals.add(new ProposedMeal("Kartoffelauflauf", 1L, null, 2));
         }
         return meals;
     }

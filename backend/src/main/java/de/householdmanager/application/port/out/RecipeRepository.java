@@ -27,6 +27,15 @@ public interface RecipeRepository {
     boolean existsBySourceUrl(long householdId, String sourceUrl);
 
     /**
+     * Das Rezept des Haushalts mit dieser Quell-URL (leer, wenn es keins
+     * gibt).
+     *
+     * <p>Der Entwurf verknüpft ein vorhandenes Rezept, statt ein zweites
+     * anzulegen (Issue #45).
+     */
+    Optional<Recipe> findBySourceUrl(long householdId, String sourceUrl);
+
+    /**
      * Speichert ein Rezept mit seinen Zutaten und Notizen — vollständig oder
      * gar nicht.
      */

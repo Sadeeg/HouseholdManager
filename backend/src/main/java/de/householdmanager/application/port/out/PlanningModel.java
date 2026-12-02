@@ -70,6 +70,19 @@ public interface PlanningModel {
     RecipeProposal proposeRecipe(RecipeExtractionRequest request);
 
     /**
+     * Lässt das Modell ein Rezept zum genannten Gericht <em>erfinden</em> —
+     * ohne Quelle (Issue #45).
+     *
+     * <p>Das ist der Weg, wenn keine erreichbare Quelle vorliegt: das Modell
+     * nennt Zutaten, Mengen, Preise, Abteilungen und Zeiten zum Gerichtstitel.
+     * Das Ergebnis trägt keine Quell-URL — die Anwendung entscheidet, dass
+     * das Rezept ohne Quelle gespeichert wird.
+     *
+     * @param dishTitle der Titel des Gerichts, für das ein Rezept entstehen soll
+     */
+    RecipeProposal composeRecipe(String dishTitle);
+
+    /**
      * Lässt das Modell einen Plan vorschlagen (Phase 2).
      *
      * <p>Die Anwendung prüft den Vorschlag gegen die Hausregeln und ruft das

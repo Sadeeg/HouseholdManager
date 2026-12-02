@@ -20,6 +20,8 @@ import de.householdmanager.application.port.in.MealPlanUseCase.DraftViolationVie
 import de.householdmanager.application.port.in.MealPlanUseCase.PlanEntryView;
 import de.householdmanager.application.port.in.MealPlanUseCase.PlanView;
 import de.householdmanager.domain.model.DraftNotReleasableException;
+import de.householdmanager.domain.model.InvalidRecipeException;
+import de.householdmanager.domain.model.ModelUnavailableException;
 import de.householdmanager.domain.model.RuleType;
 import de.householdmanager.domain.model.UserAccount;
 import java.math.BigDecimal;
@@ -88,6 +90,29 @@ class MealPlanControllerTest {
                 .andExpect(jsonPath("$.id").value(7));
 
         verify(mealPlanUseCase).importDraftRecipe("alice", 1L, 7L, 70L);
+    }
+
+    @Test
+    void importDraftRecipe_withoutSourceAndTitle_isBadRequest() throws Exception {
+        givenSignedInAs("alice");
+        doThrow(new InvalidRecipeException(
+                "Zu diesem Gericht liegt weder eine erreichbare Quelle noch ein Titel vor."))
+                .when(mealPlanUseCase).importDraftRecipe("alice", 1L, 7L, 70L);
+
+        mockMvc.perform(post("/api/households/1/meal-plans/drafts/7/entries/70/recipe"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString(
+                        "weder eine erreichbare Quelle noch ein Titel")));
+    }
+
+    @Test
+    void importDraftRecipe_whenTheModelFails_isServiceUnavailable() throws Exception {
+        givenSignedInAs("alice");
+        doThrow(new ModelUnavailableException("Das Modell ist nicht erreichbar."))
+                .when(mealPlanUseCase).importDraftRecipe("alice", 1L, 7L, 70L);
+
+        mockMvc.perform(post("/api/households/1/meal-plans/drafts/7/entries/70/recipe"))
+                .andExpect(status().isServiceUnavailable());
     }
 
     @Test

@@ -6,6 +6,9 @@ import java.util.List;
 
 /**
  * Ausgehendes DTO: ein gespeichertes Rezept mit Zutaten und Notizen.
+ *
+ * <p>Die Quell-URL ist optional: ein aus dem Gerichtstitel erzeugtes Rezept
+ * hat keine (Issue #45).
  */
 public record RecipeResponse(
         Long id,

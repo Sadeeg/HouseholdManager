@@ -38,7 +38,8 @@ public class RecipeJpaEntity {
     @Column(name = "household_id", nullable = false)
     private Long householdId;
 
-    @Column(name = "source_url", nullable = false, length = 1000)
+    /** Die Quelle ist optional: ein erzeugtes Rezept hat keine (Issue #45). */
+    @Column(name = "source_url", nullable = true, length = 1000)
     private String sourceUrl;
 
     @Column(name = "title", nullable = false, length = 300)

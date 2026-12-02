@@ -181,7 +181,15 @@ final class PlanningFakes {
         @Override
         public boolean existsBySourceUrl(long householdId, String sourceUrl) {
             return byId.values().stream().anyMatch(recipe -> recipe.householdId() == householdId
-                    && recipe.sourceUrl().equals(sourceUrl));
+                    && java.util.Objects.equals(recipe.sourceUrl(), sourceUrl));
+        }
+
+        @Override
+        public Optional<Recipe> findBySourceUrl(long householdId, String sourceUrl) {
+            return byId.values().stream()
+                    .filter(recipe -> recipe.householdId() == householdId
+                            && java.util.Objects.equals(recipe.sourceUrl(), sourceUrl))
+                    .findFirst();
         }
 
         @Override
@@ -391,6 +399,11 @@ final class PlanningFakes {
         }
 
         @Override
+        public RecipeProposal composeRecipe(String dishTitle) {
+            throw new UnsupportedOperationException("Die Rezeptkomposition gehört nicht zu diesem Test.");
+        }
+
+        @Override
         public PlanProposal proposePlan(PlanRequest request) {
             calls++;
             lastRequest = request;
@@ -423,6 +436,10 @@ final class PlanningFakes {
         private long nextId = 1;
         private final List<String> proposedUrls = new ArrayList<>();
         private final List<RecipeCommand> saved = new ArrayList<>();
+        private final List<String> generatedTitles = new ArrayList<>();
+        private RuntimeException proposalFailure;
+        private RuntimeException generationFailure;
+        private int modelCalls;
 
         @Override
         public List<RecipeSummaryView> listRecipes(String userId, long householdId, String query,
@@ -438,6 +455,11 @@ final class PlanningFakes {
         @Override
         public ImportProposalView proposeImport(String userId, long householdId, String sourceUrl) {
             proposedUrls.add(sourceUrl);
+            if (proposalFailure != null) {
+                // Die Quelle ist nicht erreichbar — das Modell läuft gar nicht.
+                throw proposalFailure;
+            }
+            modelCalls++;
             return new ImportProposalView(sourceUrl, "Kartoffelauflauf", 4, 30, 75, null,
                     List.of(new IngredientProposalView("Kartoffeln", new BigDecimal("1.5"), "kg", null,
                             new BigDecimal("2.49"), de.householdmanager.domain.model.RecipeCategory.PRODUCE)),
@@ -452,6 +474,17 @@ final class PlanningFakes {
                     Instant.now());
         }
 
+        @Override
+        public RecipeView importGeneratedRecipe(String userId, long householdId, String dishTitle) {
+            generatedTitles.add(dishTitle);
+            modelCalls++;
+            if (generationFailure != null) {
+                throw generationFailure;
+            }
+            return new RecipeView(nextId++, null, dishTitle, 4, 30, 75, null, List.of(), List.of(),
+                    Instant.now());
+        }
+
         /** Die Quellen, die zum Vorschlag angefragt wurden. */
         List<String> proposedUrls() {
             return List.copyOf(proposedUrls);
@@ -460,6 +493,26 @@ final class PlanningFakes {
         /** Die bestätigten Rezepte, die gespeichert wurden. */
         List<RecipeCommand> saved() {
             return List.copyOf(saved);
+        }
+
+        /** Die Gerichtstitel, zu denen ein Rezept erzeugt wurde. */
+        List<String> generatedTitles() {
+            return List.copyOf(generatedTitles);
+        }
+
+        /** Die Zahl der Modellaufrufe — je Übernahme genau einer. */
+        int modelCalls() {
+            return modelCalls;
+        }
+
+        /** Die Quelle ist nicht erreichbar — der Vorschlag scheitert. */
+        void failProposal(RuntimeException failure) {
+            this.proposalFailure = failure;
+        }
+
+        /** Das Modell ist nicht erreichbar — die Erzeugung scheitert. */
+        void failGeneration(RuntimeException failure) {
+            this.generationFailure = failure;
         }
 
         @Override

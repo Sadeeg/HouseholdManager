@@ -17,6 +17,8 @@ interface RecipeJpaRepository extends JpaRepository<RecipeJpaEntity, Long> {
 
     boolean existsByHouseholdIdAndSourceUrl(Long householdId, String sourceUrl);
 
+    Optional<RecipeJpaEntity> findByHouseholdIdAndSourceUrl(Long householdId, String sourceUrl);
+
     /**
      * Steht das Rezept in einem aktiven Plan oder in einem offenen Entwurf?
      *

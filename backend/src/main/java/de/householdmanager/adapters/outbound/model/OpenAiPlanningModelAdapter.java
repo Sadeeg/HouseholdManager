@@ -58,6 +58,22 @@ public class OpenAiPlanningModelAdapter implements PlanningModel {
             DAIRY_EGGS, GROCERIES, DRINKS, SPICES_PANTRY. Fehlt eine Angabe, \
             lass sie weg (nicht 0).""";
 
+    /**
+     * Der Auftrag an das Modell: ein Rezept zum genannten Gericht erfinden —
+     * ohne Quelle (Issue #45).
+     */
+    private static final String COMPOSITION_SYSTEM_PROMPT = """
+            Du bist ein Rezeptassistent. Erfinde ein Rezept für das genannte \
+            Gericht. Antworte ausschließlich mit einem JSON-Objekt dieser Form:
+            {"title":"...","baseServings":4,"activeMinutes":20,"totalMinutes":45,
+             "sourceHint":"...","hints":["..."],
+             "ingredients":[{"name":"...","amount":200,"unit":"g","note":"...",
+               "price":2.5,"category":"PRODUCE"}]}
+            Die Abteilung category ist eine von: PRODUCE, MEAT, SEAFOOD, \
+            DAIRY_EGGS, GROCERIES, DRINKS, SPICES_PANTRY. Fehlt eine Angabe, \
+            lass sie weg (nicht 0). Nenne für jede Zutat eine Menge, eine \
+            Einheit, einen Preis und eine Abteilung.""";
+
     /** Der Auftrag an das Modell: einen Wochenplan vorschlagen. */
     private static final String PLAN_SYSTEM_PROMPT = """
             Du bist ein Essensplaner. Schlage für die sieben Abende je ein \
@@ -84,6 +100,23 @@ public class OpenAiPlanningModelAdapter implements PlanningModel {
         requireModelAccess();
         JsonNode root = ask(EXTRACTION_SYSTEM_PROMPT,
                 "Quelle: " + request.sourceUrl() + "\n\n" + request.sourceText());
+        return proposalOf(root);
+    }
+
+    /**
+     * Der Auftrag, ein Rezept zu erfinden: kein Quelltext, nur der Titel des
+     * Gerichts. Die Antwort wird wie die der Extraktion gelesen — dasselbe
+     * JSON, dieselben Felder (Issue #45).
+     */
+    @Override
+    public RecipeProposal composeRecipe(String dishTitle) {
+        requireModelAccess();
+        JsonNode root = ask(COMPOSITION_SYSTEM_PROMPT, "Gericht: " + dishTitle);
+        return proposalOf(root);
+    }
+
+    /** Der Vorschlag aus der Modellantwort. */
+    private RecipeProposal proposalOf(JsonNode root) {
         return new RecipeProposal(
                 text(root, "title"),
                 integer(root, "baseServings"),

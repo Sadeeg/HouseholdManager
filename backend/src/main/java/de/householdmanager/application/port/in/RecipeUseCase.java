@@ -82,6 +82,19 @@ public interface RecipeUseCase {
     /** Speichert die bestätigten Angaben als Rezept (AC3, AC4, AC8). */
     RecipeView saveRecipe(String userId, long householdId, RecipeCommand command);
 
+    /**
+     * Erzeugt das Rezept aus dem Gerichtstitel und speichert es — ohne
+     * Quell-URL (Issue #45).
+     *
+     * <p>Das ist der Weg, wenn keine erreichbare Quelle vorliegt: das Modell
+     * erfindet Zutaten, Mengen, Preise, Abteilungen und Zeiten zum
+     * Gerichtstitel. Es entsteht genau ein Modellaufruf; das gespeicherte
+     * Rezept trägt keine Quelle.
+     *
+     * @param dishTitle der Titel des Gerichts, für das das Rezept entsteht
+     */
+    RecipeView importGeneratedRecipe(String userId, long householdId, String dishTitle);
+
     /** Löscht ein Rezept samt seinen Notizen (AC51 — die Sperre folgt mit dem Plan). */
     void deleteRecipe(String userId, long householdId, long recipeId);
 

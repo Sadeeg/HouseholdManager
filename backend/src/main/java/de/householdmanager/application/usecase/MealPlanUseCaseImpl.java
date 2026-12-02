@@ -18,6 +18,7 @@ import de.householdmanager.domain.model.DraftNotReleasableException;
 import de.householdmanager.domain.model.DraftStatus;
 import de.householdmanager.domain.model.Household;
 import de.householdmanager.domain.model.HouseholdRule;
+import de.householdmanager.domain.model.InvalidRecipeException;
 import de.householdmanager.domain.model.MealPlan;
 import de.householdmanager.domain.model.MealPlanDraft;
 import de.householdmanager.domain.model.MealPlanDraftEntry;
@@ -30,6 +31,7 @@ import de.householdmanager.domain.model.PlanMeal;
 import de.householdmanager.domain.model.PlanStatus;
 import de.householdmanager.domain.model.Recipe;
 import de.householdmanager.domain.model.RecipeCategory;
+import de.householdmanager.domain.model.RecipeImportFailedException;
 import de.householdmanager.domain.model.RecipeIngredient;
 import de.householdmanager.domain.model.RuleType;
 import de.householdmanager.domain.model.ShoppingListBuilder;
@@ -70,6 +72,9 @@ public class MealPlanUseCaseImpl implements MealPlanUseCase {
 
     /** Bis zu drei Nachbesserungen nach dem ersten Vorschlag (AC23). */
     private static final int MAX_REFINEMENTS = 3;
+
+    /** Die Portionszahl, wenn das Modell keine nennt (Issue #45). */
+    private static final int DEFAULT_BASE_SERVINGS = 2;
 
     private final MealPlanRepository mealPlanRepository;
     private final MealPlanDraftRepository mealPlanDraftRepository;
@@ -333,7 +338,7 @@ public class MealPlanUseCaseImpl implements MealPlanUseCase {
             if (sourceUrl == null || sourceUrl.isBlank()) {
                 throw new IllegalArgumentException("Ein Rezept oder eine Quelle ist erforderlich.");
             }
-            newRecipeId = importRecipe(userId, householdId, sourceUrl.trim());
+            newRecipeId = importFromSource(userId, householdId, sourceUrl.trim());
         } else if (recipeRepository.findById(householdId, newRecipeId).isEmpty()) {
             throw new IllegalArgumentException("Das Rezept existiert nicht in diesem Haushalt.");
         }
@@ -425,7 +430,7 @@ public class MealPlanUseCaseImpl implements MealPlanUseCase {
             entries.add(new MealPlanDraftEntry(null, householdId, 0L, periodStart.plusDays(position),
                     recipeId,
                     recipe != null ? recipe.title() : meal.title(),
-                    recipe != null ? recipe.sourceUrl() : meal.sourceUrl(),
+                    recipe != null ? recipe.sourceUrl() : knownSourceUrl(recipesById, meal.sourceUrl()),
                     meal.servings() == null || meal.servings() < 1 ? 2 : meal.servings(),
                     position));
         }
@@ -754,16 +759,67 @@ public class MealPlanUseCaseImpl implements MealPlanUseCase {
         throw new MealPlanDraftNotFoundException("Der Abend im Plan existiert nicht.");
     }
 
-    /** Übernimmt die Quelle eines Gerichts in den Rezeptbestand. */
-    private Long importRecipe(String userId, long householdId, MealPlanDraftEntry entry) {
-        String sourceUrl = entry.proposedSourceUrl();
+    /**
+     * Die Quelle eines vorgeschlagenen Gerichts — nur, wenn sie zu einem Rezept
+     * des Haushalts gehört (Issue #45).
+     *
+     * <p>Das Modell erfindet Quell-URLs: eine erfundene Adresse gehört zu
+     * keinem Rezept des Haushalts und wird deshalb nicht in den Entwurf
+     * übernommen. Der Entwurf trägt nur eine Quelle, die zu einem Rezept des
+     * Haushalts gehört.
+     */
+    private String knownSourceUrl(Map<Long, Recipe> recipesById, String sourceUrl) {
         if (sourceUrl == null || sourceUrl.isBlank()) {
-            throw new IllegalArgumentException("Zu diesem Gericht liegt keine Quelle vor.");
+            return null;
         }
-        return importRecipe(userId, householdId, sourceUrl.trim());
+        String url = sourceUrl.trim();
+        return recipesById.values().stream()
+                .map(Recipe::sourceUrl)
+                .filter(known -> known != null && known.equals(url))
+                .findFirst()
+                .orElse(null);
     }
 
-    private Long importRecipe(String userId, long householdId, String sourceUrl) {
+    /**
+     * Das Rezept zu einem Abend des Entwurfs (Issue #45).
+     *
+     * <p>Es entsteht genau ein Modellaufruf je Übernahme:
+     * <ul>
+     * <li>Die Quelle gehört zu einem Rezept des Haushalts — dieses Rezept wird
+     *     verknüpft, es entsteht kein zweites und kein Modellaufruf.</li>
+     * <li>Die Quelle ist erreichbar — das Rezept wird aus ihr abgeleitet
+     *     (Extraktion).</li>
+     * <li>Es gibt keine erreichbare Quelle — das Rezept entsteht aus dem
+     *     Gerichtstitel und trägt keine Quell-URL.</li>
+     * </ul>
+     *
+     * <p>Weder Quelle noch Titel sind ein fachlicher Fehler (400) — kein 503.
+     * Ein Modellausfall bleibt ein 503: der Aufwand wird nicht verschluckt.
+     */
+    private Long importRecipe(String userId, long householdId, MealPlanDraftEntry entry) {
+        String sourceUrl = blankToNull(entry.proposedSourceUrl());
+        String title = blankToNull(entry.proposedTitle());
+        if (sourceUrl != null) {
+            Optional<Recipe> known = recipeRepository.findBySourceUrl(householdId, sourceUrl);
+            if (known.isPresent()) {
+                return known.get().id();
+            }
+            try {
+                return importFromSource(userId, householdId, sourceUrl);
+            } catch (RecipeImportFailedException unreachable) {
+                // Die Quelle ist nicht erreichbar — sie gilt als „keine Quelle“.
+            }
+        }
+        if (title == null) {
+            throw new InvalidRecipeException(
+                    "Zu diesem Gericht liegt weder eine erreichbare Quelle noch ein Titel vor — "
+                            + "das Rezept kann nicht übernommen werden.");
+        }
+        return recipeUseCase.importGeneratedRecipe(userId, householdId, title).id();
+    }
+
+    /** Übernimmt die Quelle eines Gerichts in den Rezeptbestand. */
+    private Long importFromSource(String userId, long householdId, String sourceUrl) {
         RecipeUseCase.ImportProposalView proposal = recipeUseCase.proposeImport(userId, householdId, sourceUrl);
         List<RecipeUseCase.IngredientCommand> ingredients = new ArrayList<>();
         for (RecipeUseCase.IngredientProposalView ingredient : proposal.ingredients()) {
@@ -771,10 +827,22 @@ public class MealPlanUseCaseImpl implements MealPlanUseCase {
                     ingredient.unit(), ingredient.note(), ingredient.price(), ingredient.category()));
         }
         RecipeUseCase.RecipeView recipe = recipeUseCase.saveRecipe(userId, householdId,
-                new RecipeUseCase.RecipeCommand(sourceUrl, proposal.title(), proposal.baseServings(),
-                        proposal.activeMinutes(), proposal.totalMinutes(), proposal.sourceHint(), ingredients,
-                        List.of()));
+                new RecipeUseCase.RecipeCommand(sourceUrl, proposal.title(),
+                        orDefault(proposal.baseServings(), DEFAULT_BASE_SERVINGS),
+                        orDefault(proposal.activeMinutes(), 0),
+                        orDefault(proposal.totalMinutes(), 0),
+                        proposal.sourceHint(), ingredients, List.of()));
         return recipe.id();
+    }
+
+    /** Der Wert des Modells — oder der Hauswert, wenn das Modell keinen nennt. */
+    private int orDefault(Integer value, int fallback) {
+        return value == null ? fallback : value;
+    }
+
+    /** Der Text — oder null, wenn er leer ist. */
+    private String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     /** Ein Regelverstoß mit der benannten Verstoßart. */

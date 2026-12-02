@@ -286,6 +286,22 @@ class ShoppingListUseCaseImplTest {
                 .orElseThrow().checked()).isFalse();
     }
 
+    // --- Issue #45: ein Rezept ohne Quelle kommt in die Einkaufsliste -------------------------
+
+    @Test
+    void getShoppingList_withARecipeWithoutSourceUrl_listsItsIngredients() {
+        recipes.save(new Recipe(4L, HOUSEHOLD, null, "Neues Gericht", 2, 20, 40, null,
+                List.of(new RecipeIngredient(41L, 4L, "Kartoffeln", new BigDecimal("1.5"), "kg", null,
+                        new BigDecimal("2.49"), RecipeCategory.PRODUCE, 0)),
+                List.of(), FIXED_NOW));
+        givenActivePlan(4L, 2, PERIOD_START);
+
+        ShoppingListView list = useCase.getShoppingList(MEMBER, HOUSEHOLD);
+
+        // Das erzeugte Rezept steht im aktiven Plan — seine Zutaten kommen in die Liste.
+        assertThat(list.items()).extracting(item -> item.name()).contains("Kartoffeln");
+    }
+
     // --- Hilfen ---------------------------------------------------------------------------------
 
     /** Ein aktiver Plan mit einem Abend (Portionszahl 4 = Basisportionen). */

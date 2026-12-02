@@ -166,6 +166,68 @@ class OpenAiPlanningModelAdapterTest {
                 .hasMessageNotContaining("kein JSON");
     }
 
+    // --- Issue #45: das Rezept erfinden ---------------------------------------------------
+
+    @Test
+    void composeRecipe_readsTheIngredientsFromTheModelAnswer() {
+        Map<String, Object> content = new LinkedHashMap<>();
+        content.put("title", "Kartoffelauflauf");
+        content.put("baseServings", 4);
+        content.put("activeMinutes", 30);
+        content.put("totalMinutes", 75);
+        content.put("ingredients", List.of(
+                Map.of("name", "Kartoffeln", "amount", 1.5, "unit", "kg",
+                        "price", 2.49, "category", "PRODUCE"),
+                Map.of("name", "Eier", "amount", 2, "unit", "St",
+                        "price", 1.0, "category", "DAIRY_EGGS")));
+        givenTheModelAnswers(content);
+
+        RecipeProposal proposal = adapter().composeRecipe("Kartoffelauflauf");
+
+        assertThat(proposal.title()).isEqualTo("Kartoffelauflauf");
+        assertThat(proposal.baseServings()).isEqualTo(4);
+        assertThat(proposal.activeMinutes()).isEqualTo(30);
+        assertThat(proposal.totalMinutes()).isEqualTo(75);
+        assertThat(proposal.ingredients()).hasSize(2);
+        assertThat(proposal.ingredients().get(0).name()).isEqualTo("Kartoffeln");
+        assertThat(proposal.ingredients().get(0).amount()).isEqualByComparingTo("1.5");
+        assertThat(proposal.ingredients().get(0).unit()).isEqualTo("kg");
+        assertThat(proposal.ingredients().get(0).price()).isEqualByComparingTo("2.49");
+        assertThat(proposal.ingredients().get(0).category()).isEqualTo(RecipeCategory.PRODUCE);
+        assertThat(proposal.ingredients().get(1).category()).isEqualTo(RecipeCategory.DAIRY_EGGS);
+    }
+
+    @Test
+    void composeRecipe_sendsTheDishTitleToTheModel() {
+        server.expect(requestTo(CHAT_URL))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Kartoffelauflauf")))
+                .andRespond(withSuccess(modelAnswers(Map.of()), MediaType.APPLICATION_JSON));
+
+        adapter().composeRecipe("Kartoffelauflauf");
+
+        server.verify();
+    }
+
+    @Test
+    void composeRecipe_withoutAnApiKey_reportsNoModelAccess() {
+        settings = new ModelConfig.ModelSettings(BASE_URL, "", "ein-modell", Duration.ofSeconds(5));
+
+        assertThatThrownBy(() -> adapter().composeRecipe("Kartoffelauflauf"))
+                .isInstanceOf(ModelUnavailableException.class)
+                .hasMessageNotContaining("Kartoffelauflauf");
+        server.verify();
+    }
+
+    @Test
+    void composeRecipe_whenTheModelFails_reportsNoModelAccessWithoutTheAnswer() {
+        server.expect(requestTo(CHAT_URL)).andRespond(withServerError());
+
+        assertThatThrownBy(() -> adapter().composeRecipe("Kartoffelauflauf"))
+                .isInstanceOf(ModelUnavailableException.class)
+                .hasMessageNotContaining(CHAT_URL)
+                .hasMessageNotContaining(SECRET);
+    }
+
     // --- Planerzeugung (Phase 2) --------------------------------------------------------
 
     @Test

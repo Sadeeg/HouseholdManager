@@ -67,7 +67,7 @@ class RecipeUseCaseImplTest {
         source = new StubSourceFeed();
         model = new StubModel();
         useCase = new RecipeUseCaseImpl(
-                recipes, new StubMembership(MEMBER), source, model,
+                recipes, new StubMembership(MEMBER), source, model, new RecipeWriter(recipes),
                 Clock.fixed(FIXED_NOW, ZoneOffset.UTC));
     }
 
@@ -257,6 +257,87 @@ class RecipeUseCaseImplTest {
         assertThat(recipes.saved).isEmpty();
     }
 
+    // --- Issue #45: das Rezept aus dem Gerichtstitel erzeugen ------------------------
+
+    @Test
+    void importGeneratedRecipe_composesTheRecipeFromTheDishTitle() {
+        model.composition = new RecipeProposal("Kartoffelauflauf", 4, 30, 75, "Aus dem eigenen Ofen",
+                List.of(new ProposedIngredient("Kartoffeln", new BigDecimal("1.5"), "kg", null,
+                        new BigDecimal("2.49"), RecipeCategory.PRODUCE),
+                        new ProposedIngredient("Eier", new BigDecimal("2"), "St", null,
+                                new BigDecimal("1.00"), RecipeCategory.DAIRY_EGGS)),
+                List.of("Würzen nicht vergessen"));
+
+        RecipeView saved = useCase.importGeneratedRecipe(MEMBER, HOUSEHOLD, "Kartoffelauflauf");
+
+        assertThat(model.lastDishTitle).isEqualTo("Kartoffelauflauf");
+        assertThat(saved.title()).isEqualTo("Kartoffelauflauf");
+        assertThat(saved.baseServings()).isEqualTo(4);
+        assertThat(saved.activeMinutes()).isEqualTo(30);
+        assertThat(saved.totalMinutes()).isEqualTo(75);
+        assertThat(saved.ingredients()).hasSize(2);
+        IngredientView first = saved.ingredients().get(0);
+        assertThat(first.name()).isEqualTo("Kartoffeln");
+        assertThat(first.amount()).isEqualByComparingTo("1.5");
+        assertThat(first.unit()).isEqualTo("kg");
+        assertThat(first.price()).isEqualByComparingTo("2.49");
+        assertThat(first.category()).isEqualTo(RecipeCategory.PRODUCE);
+    }
+
+    @Test
+    void importGeneratedRecipe_savesTheRecipeWithoutASourceUrl() {
+        model.composition = new RecipeProposal("Kartoffelauflauf", 4, 30, 75, null,
+                List.of(new ProposedIngredient("Kartoffeln", new BigDecimal("1.5"), "kg", null,
+                        new BigDecimal("2.49"), RecipeCategory.PRODUCE)), List.of());
+
+        useCase.importGeneratedRecipe(MEMBER, HOUSEHOLD, "Kartoffelauflauf");
+
+        assertThat(recipes.saved).hasSize(1);
+        assertThat(recipes.saved.get(0).sourceUrl()).isNull();
+    }
+
+    @Test
+    void importGeneratedRecipe_withoutADishTitle_isRejectedAndSavesNothing() {
+        model.composition = new RecipeProposal("Kartoffelauflauf", 4, 30, 75, null,
+                List.of(new ProposedIngredient("Kartoffeln", new BigDecimal("1.5"), "kg", null,
+                        new BigDecimal("2.49"), RecipeCategory.PRODUCE)), List.of());
+
+        assertThatThrownBy(() -> useCase.importGeneratedRecipe(MEMBER, HOUSEHOLD, "   "))
+                .isInstanceOf(InvalidRecipeException.class)
+                .hasMessageContaining("Gerichtstitel");
+        assertThat(recipes.saved).isEmpty();
+    }
+
+    @Test
+    void importGeneratedRecipe_withoutModelAccess_savesNothing() {
+        model.unavailable = true;
+
+        assertThatThrownBy(() -> useCase.importGeneratedRecipe(MEMBER, HOUSEHOLD, "Kartoffelauflauf"))
+                .isInstanceOf(ModelUnavailableException.class);
+        assertThat(recipes.saved).isEmpty();
+    }
+
+    @Test
+    void importGeneratedRecipe_withAnUnusableAnswer_savesNothing() {
+        model.composition = new RecipeProposal("Kartoffelauflauf", 4, 30, 75, null, List.of(), List.of());
+
+        assertThatThrownBy(() -> useCase.importGeneratedRecipe(MEMBER, HOUSEHOLD, "Kartoffelauflauf"))
+                .isInstanceOf(ModelUnavailableException.class);
+        assertThat(recipes.saved).isEmpty();
+    }
+
+    // --- Issue #45: die manuelle Übernahme verlangt die Quelle weiterhin --------------
+
+    @Test
+    void saveRecipe_withoutASourceUrl_isRejected() {
+        RecipeCommand withoutSource = new RecipeCommand("  ", "Carbonara", 4, 20, 45, null,
+                List.of(), List.of());
+
+        assertThatThrownBy(() -> useCase.saveRecipe(MEMBER, HOUSEHOLD, withoutSource))
+                .isInstanceOf(InvalidRecipeException.class);
+        assertThat(recipes.saved).isEmpty();
+    }
+
     // --- Suchen und Ansehen (AC6) -----------------------------------------------------
 
     @Test
@@ -411,7 +492,15 @@ class RecipeUseCaseImplTest {
         public boolean existsBySourceUrl(long householdId, String sourceUrl) {
             return stored.stream()
                     .anyMatch(recipe -> recipe.householdId() == householdId
-                            && recipe.sourceUrl().equals(sourceUrl));
+                            && java.util.Objects.equals(recipe.sourceUrl(), sourceUrl));
+        }
+
+        @Override
+        public Optional<Recipe> findBySourceUrl(long householdId, String sourceUrl) {
+            return stored.stream()
+                    .filter(recipe -> recipe.householdId() == householdId
+                            && java.util.Objects.equals(recipe.sourceUrl(), sourceUrl))
+                    .findFirst();
         }
 
         @Override
@@ -465,6 +554,8 @@ class RecipeUseCaseImplTest {
 
         private RecipeProposal proposal;
         private RecipeExtractionRequest lastRequest;
+        private RecipeProposal composition;
+        private String lastDishTitle;
         private boolean unavailable;
 
         @Override
@@ -474,6 +565,15 @@ class RecipeUseCaseImplTest {
                 throw new ModelUnavailableException("Das Modell ist nicht erreichbar.");
             }
             return proposal;
+        }
+
+        @Override
+        public RecipeProposal composeRecipe(String dishTitle) {
+            lastDishTitle = dishTitle;
+            if (unavailable) {
+                throw new ModelUnavailableException("Das Modell ist nicht erreichbar.");
+            }
+            return composition;
         }
 
         @Override

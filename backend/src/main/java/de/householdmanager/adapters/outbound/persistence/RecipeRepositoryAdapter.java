@@ -44,6 +44,11 @@ public class RecipeRepositoryAdapter implements RecipeRepository {
     }
 
     @Override
+    public Optional<Recipe> findBySourceUrl(long householdId, String sourceUrl) {
+        return recipeJpaRepository.findByHouseholdIdAndSourceUrl(householdId, sourceUrl).map(this::toDomain);
+    }
+
+    @Override
     public Recipe save(Recipe recipe) {
         RecipeJpaEntity entity = recipe.id() == null ? newEntity(recipe) : updateExisting(recipe);
         RecipeJpaEntity saved = recipeJpaRepository.save(entity);

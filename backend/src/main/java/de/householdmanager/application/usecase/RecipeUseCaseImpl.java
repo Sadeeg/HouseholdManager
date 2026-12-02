@@ -41,6 +41,9 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Der Quelltext und die Modellantwort erscheinen nie in der Antwort: der
  * Vorschlag trägt nur die ausgewerteten Angaben.
+ *
+ * <p>Fehlt eine erreichbare Quelle, entsteht das Rezept aus dem Gerichtstitel
+ * ({@link #importGeneratedRecipe}) — es trägt dann keine Quell-URL (Issue #45).
  */
 @Service
 @RequiredArgsConstructor
@@ -49,10 +52,14 @@ public class RecipeUseCaseImpl implements RecipeUseCase {
     /** Nur http und https — eine Quelle ist eine Webseite. */
     private static final List<String> ALLOWED_SCHEMES = List.of("http", "https");
 
+    /** Die Portionszahl, wenn das Modell keine nennt (Issue #45). */
+    private static final int DEFAULT_BASE_SERVINGS = 2;
+
     private final RecipeRepository recipeRepository;
     private final MembershipUseCase membershipUseCase;
     private final RecipeSourceFeed recipeSourceFeed;
     private final PlanningModel planningModel;
+    private final RecipeWriter recipeWriter;
     private final Clock clock;
 
     @Override
@@ -122,7 +129,31 @@ public class RecipeUseCaseImpl implements RecipeUseCase {
                 command.baseServings(), command.activeMinutes(), command.totalMinutes(),
                 blankToNull(command.sourceHint()), ingredients, notes, now);
         recipe.validate();
-        return toView(recipeRepository.save(recipe));
+        return toView(recipeWriter.save(recipe));
+    }
+
+    /**
+     * Erzeugt das Rezept aus dem Gerichtstitel und speichert es — ohne
+     * Quell-URL (Issue #45).
+     *
+     * <p>Das ist der Weg, wenn keine erreichbare Quelle vorliegt: das Modell
+     * erfindet die Zutaten zum Gericht. Genau ein Modellaufruf entsteht, und
+     * er liegt vor der schreibenden Transaktion — das Schreiben übernimmt
+     * {@link RecipeWriter}.
+     *
+     * <p>Ein Modell ohne verwertbare Angaben ist ein Ausfall (503), kein
+     * fachlich leeres Rezept: es wird nichts gespeichert.
+     */
+    @Override
+    public RecipeView importGeneratedRecipe(String userId, long householdId, String dishTitle) {
+        membershipUseCase.requireMembership(householdId, userId);
+        String title = trimmedTitle(dishTitle);
+        if (title.isEmpty()) {
+            throw new InvalidRecipeException(
+                    "Für das Rezept fehlt der Gerichtstitel — es kann nichts erzeugt werden.");
+        }
+        RecipeProposal proposal = planningModel.composeRecipe(title);
+        return toView(recipeWriter.save(generatedRecipe(householdId, proposal)));
     }
 
     /**
@@ -164,6 +195,46 @@ public class RecipeUseCaseImpl implements RecipeUseCase {
     }
 
     // --- Fachregeln der Orchestrierung -------------------------------------------------
+
+    /**
+     * Das erzeugte Rezept — ohne Quell-URL (Issue #45).
+     *
+     * <p>Fehlt dem Modell eine verwertbare Angabe, ist das ein Ausfall und
+     * kein leeres Rezept: das Rezept entsteht dann nicht.
+     */
+    private Recipe generatedRecipe(long householdId, RecipeProposal proposal) {
+        if (proposal == null || proposal.title() == null || proposal.title().isBlank()) {
+            throw new ModelUnavailableException(
+                    "Das Modell hat keine verwertbaren Angaben geliefert.");
+        }
+        List<RecipeIngredient> ingredients = new ArrayList<>();
+        if (proposal.ingredients() != null) {
+            int position = 0;
+            for (PlanningModel.ProposedIngredient proposed : proposal.ingredients()) {
+                if (proposed == null || proposed.name() == null || proposed.name().isBlank()) {
+                    throw new ModelUnavailableException(
+                            "Das Modell hat keine verwertbaren Angaben geliefert.");
+                }
+                ingredients.add(new RecipeIngredient(null, null, proposed.name().trim(),
+                        proposed.amount(), blankToNull(proposed.unit()), blankToNull(proposed.note()),
+                        proposed.price(), proposed.category(), position));
+                position++;
+            }
+        }
+        if (ingredients.isEmpty()) {
+            throw new ModelUnavailableException(
+                    "Das Modell hat keine verwertbaren Angaben geliefert.");
+        }
+        // Ohne Angabe des Modells gilt die Portionszahl des Haushalts.
+        int baseServings = proposal.baseServings() == null || proposal.baseServings() < 1
+                ? DEFAULT_BASE_SERVINGS : proposal.baseServings();
+        Recipe recipe = new Recipe(null, householdId, null, proposal.title().trim(), baseServings,
+                proposal.activeMinutes() == null ? 0 : proposal.activeMinutes(),
+                proposal.totalMinutes() == null ? 0 : proposal.totalMinutes(),
+                blankToNull(proposal.sourceHint()), ingredients, List.of(), Instant.now(clock));
+        recipe.validate();
+        return recipe;
+    }
 
     private Recipe requireRecipe(long householdId, long recipeId) {
         return recipeRepository.findById(householdId, recipeId)

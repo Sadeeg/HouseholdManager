@@ -7,8 +7,10 @@ import java.util.List;
  * Das Rezept im Bestand eines Haushalts.
  *
  * <p>Ein Rezept gehört zu genau einem Haushalt und ist für andere Haushalte
- * unsichtbar (AC5). Es nennt seine Quell-URL und seine Basisportionenzahl
- * (AC4). Die Zutaten und die Notizen sind Teil des Rezepts: der Import ist
+ * unsichtbar (AC5). Es nennt seine Basisportionenzahl (AC4) und — wenn es
+ * aus einer Webseite übernommen wurde — seine Quell-URL. Die Quelle ist
+ * optional: ein aus dem Gerichtstitel erzeugtes Rezept hat keine (Issue #45).
+ * Die Zutaten und die Notizen sind Teil des Rezepts: der Import ist
  * ein Ganzes — ein Rezept entsteht vollständig oder gar nicht.
  *
  * <p>Der Fachkern kennt weder JPA noch Tabellen; die Mengen sind Zahlen mit
@@ -39,8 +41,10 @@ public record Recipe(
     }
 
     /**
-     * Die Invariante des Rezepts: Quelle und Titel sind Pflicht, die
-     * Basisportionenzahl ist mindestens 1, jede Zutat trägt einen Namen.
+     * Die Invariante des Rezepts: Titel und Basisportionenzahl sind Pflicht,
+     * jede Zutat trägt einen Namen. Die Quell-URL ist <em>optional</em> — ein
+     * Rezept, das aus dem Gerichtstitel erzeugt wurde, hat keine Quelle
+     * (Issue #45).
      *
      * <p>Die Prüfung sitzt im Fachmodell, damit sie unabhängig von der
      * Anmeldung gilt und der eingehende Adapter sie nicht duplizieren muss.
@@ -48,9 +52,6 @@ public record Recipe(
      * @throws InvalidRecipeException wenn eine Angabe fehlt oder unbrauchbar ist
      */
     public void validate() {
-        if (sourceUrl == null || sourceUrl.isBlank()) {
-            throw new InvalidRecipeException("Eine Quell-URL ist erforderlich.");
-        }
         if (title == null || title.isBlank()) {
             throw new InvalidRecipeException("Ein Titel ist erforderlich.");
         }

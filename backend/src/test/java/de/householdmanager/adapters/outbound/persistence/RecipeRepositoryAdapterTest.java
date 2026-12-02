@@ -104,6 +104,37 @@ class RecipeRepositoryAdapterTest {
     }
 
     @Test
+    void findBySourceUrl_findsTheRecipeOfTheHousehold() {
+        adapter.save(recipe(householdA, "https://example.org/auflauf"));
+
+        assertThat(adapter.findBySourceUrl(householdA, "https://example.org/auflauf")).isPresent();
+        assertThat(adapter.findBySourceUrl(householdB, "https://example.org/auflauf")).isEmpty();
+        assertThat(adapter.findBySourceUrl(householdA, "https://example.org/unbekannt")).isEmpty();
+    }
+
+    // --- Issue #45: das Rezept ohne Quelle ---------------------------------------------
+
+    @Test
+    void save_withoutASourceUrl_persistsTheRecipe() {
+        Recipe saved = adapter.save(recipeWithoutSource(householdA));
+
+        assertThat(saved.id()).isNotNull();
+        Recipe loaded = adapter.findById(householdA, saved.id()).orElseThrow();
+        assertThat(loaded.sourceUrl()).isNull();
+        assertThat(loaded.title()).isEqualTo("Kartoffelauflauf");
+        assertThat(loaded.ingredients()).hasSize(1);
+    }
+
+    @Test
+    void twoRecipesWithoutASourceUrl_inOneHousehold_arePossible() {
+        adapter.save(recipeWithoutSource(householdA));
+        adapter.save(recipeWithoutSource(householdA));
+
+        // Postgres nimmt NULL vom eindeutigen Vergleich aus.
+        assertThat(adapter.findByHousehold(householdA)).hasSize(2);
+    }
+
+    @Test
     void theSameSourceUrlTwiceInOneHousehold_isRejectedByTheDatabase() {
         adapter.save(recipe(householdA, "https://example.org/auflauf"));
 
@@ -225,5 +256,14 @@ class RecipeRepositoryAdapterTest {
                         null, new BigDecimal("2.49"), RecipeCategory.PRODUCE, 0)),
                 List.of(new RecipeNote(null, null, "Würzen nicht vergessen", now)),
                 now);
+    }
+
+    /** Ein Rezept ohne Quelle — aus dem Gerichtstitel erzeugt (Issue #45). */
+    private Recipe recipeWithoutSource(long householdId) {
+        Instant now = Instant.parse("2026-01-01T10:15:30Z");
+        return new Recipe(null, householdId, null, "Kartoffelauflauf", 4, 30, 75, null,
+                List.of(new RecipeIngredient(null, null, "Kartoffeln", new BigDecimal("1.5"), "kg",
+                        null, new BigDecimal("2.49"), RecipeCategory.PRODUCE, 0)),
+                List.of(), now);
     }
 }
