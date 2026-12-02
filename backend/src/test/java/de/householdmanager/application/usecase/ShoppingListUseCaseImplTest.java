@@ -1,8 +1,11 @@
 package de.householdmanager.application.usecase;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import de.householdmanager.application.port.in.ShoppingListUseCase.ShoppingListItemView;
 import de.householdmanager.application.port.in.ShoppingListUseCase.ShoppingListView;
+import de.householdmanager.domain.model.InvalidShoppingListItemException;
 import de.householdmanager.domain.model.MealPlan;
 import de.householdmanager.domain.model.MealPlanEntry;
 import de.householdmanager.domain.model.PantryMovementReason;
@@ -187,6 +190,75 @@ class ShoppingListUseCaseImplTest {
 
         assertThat(list.items()).extracting(item -> item.name()).containsExactly("Lachs");
         assertThat(list.periodStart()).isEqualTo(PERIOD_START.plusDays(7));
+    }
+
+    // --- AC41, AC46: eigene Artikel ---------------------------------------------------------
+
+    @Test
+    void addOwnItem_addsTheItemWithItsAmount() {
+        useCase.addOwnItem(MEMBER, HOUSEHOLD, new de.householdmanager.application.port.in.ShoppingListUseCase
+                .ItemCommand("Geburtstagskerzen", new BigDecimal("1"), "St", new BigDecimal("3.00"),
+                RecipeCategory.GROCERIES));
+
+        ShoppingListView list = useCase.getShoppingList(MEMBER, HOUSEHOLD);
+        assertThat(list.items()).extracting(item -> item.name()).contains("Geburtstagskerzen");
+        assertThat(list.items().stream().filter(item -> item.name().equals("Geburtstagskerzen")).findFirst()
+                .orElseThrow().amount()).isEqualByComparingTo("1");
+    }
+
+    @Test
+    void addOwnItem_withoutName_isRejectedAndNamed() {
+        assertThatThrownBy(() -> useCase.addOwnItem(MEMBER, HOUSEHOLD,
+                new de.householdmanager.application.port.in.ShoppingListUseCase.ItemCommand("  ", null, null,
+                        null, null)))
+                .isInstanceOf(InvalidShoppingListItemException.class)
+                .hasMessageContaining("Bezeichnung");
+    }
+
+    // --- AC53: ein eigener Artikel wird gelöscht, der Bestand bleibt ----------------------
+
+    @Test
+    void deleteOwnItem_removesTheItemAndKeepsThePantryUnchanged() {
+        givenActivePlan(4);
+        pantry.addStock(HOUSEHOLD, "Mehl", "kg", new BigDecimal("3.0"), FIXED_NOW);
+        ShoppingListItemView own = useCase.addOwnItem(MEMBER, HOUSEHOLD,
+                new de.householdmanager.application.port.in.ShoppingListUseCase.ItemCommand("Mehl",
+                        new BigDecimal("1"), "kg", new BigDecimal("1.00"), RecipeCategory.GROCERIES));
+
+        useCase.deleteOwnItem(MEMBER, HOUSEHOLD, own.id());
+
+        ShoppingListView list = useCase.getShoppingList(MEMBER, HOUSEHOLD);
+        assertThat(list.items()).extracting(item -> item.name()).doesNotContain("Mehl");
+        // Der Vorratsbestand bleibt unverändert — das Löschen bucht nichts.
+        assertThat(pantry.findStocks(HOUSEHOLD)).hasSize(1);
+        assertThat(pantry.findStocks(HOUSEHOLD).get(0).amount()).isEqualByComparingTo("3.0");
+        assertThat(pantry.movements()).isEmpty();
+    }
+
+    // --- AC54: der Abhakzustand überlebt nur die Planperiode ---------------------------------------
+
+    @Test
+    void checkedItem_isNoLongerBoughtAfterThePlanChange() {
+        givenActivePlan(4);
+        ShoppingListView before = useCase.getShoppingList(MEMBER, HOUSEHOLD);
+        long entryId = before.items().get(0).planEntryId();
+        useCase.checkEntryIngredient(MEMBER, HOUSEHOLD, entryId, 11L);
+        assertThat(useCase.getShoppingList(MEMBER, HOUSEHOLD).items().stream()
+                .filter(item -> item.name().equals("Kartoffeln")).findFirst().orElseThrow().checked())
+                .isTrue();
+
+        // Der aktive Plan wechselt: das Gericht des neuen Plans ist ein anderes.
+        recipes.save(new Recipe(2L, HOUSEHOLD, "https://example.org/lachs", "Lachs", 2, 20, 40, null,
+                List.of(new RecipeIngredient(21L, 2L, "Lachs", new BigDecimal("400"), "g", null,
+                        new BigDecimal("8.00"), RecipeCategory.SEAFOOD, 0)), List.of(), FIXED_NOW));
+        givenActivePlan(2L, 2, PERIOD_START.plusDays(7));
+
+        ShoppingListView after = useCase.getShoppingList(MEMBER, HOUSEHOLD);
+
+        // Der Abhakzustand gehört zur Planperiode — nach dem Wechsel ist der
+        // Artikel nicht mehr „besorgt" (AC54).
+        assertThat(after.items()).extracting(item -> item.name()).containsExactly("Lachs");
+        assertThat(after.items()).extracting(item -> item.checked()).containsOnly(false);
     }
 
     // --- Hilfen ---------------------------------------------------------------------------------

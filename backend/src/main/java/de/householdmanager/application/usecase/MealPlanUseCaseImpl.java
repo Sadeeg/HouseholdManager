@@ -513,10 +513,11 @@ public class MealPlanUseCaseImpl implements MealPlanUseCase {
                 case REPEAT_DISTANCE -> {
                     BigDecimal limit = rule.numericValue();
                     if (limit != null) {
-                        String repeated = repeatedDish(planMeals);
+                        RepeatedDish repeated = repeatedDish(planMeals, limit);
                         if (repeated != null) {
                             violations.add(new RuleViolation(RuleType.REPEAT_DISTANCE,
-                                    "'" + repeated + "' wiederholt sich zu schnell — mindestens "
+                                    "'" + repeated.title() + "' wiederholt sich nach "
+                                            + repeated.distanceInDays() + " Tagen — mindestens "
                                             + limit.stripTrailingZeros().toPlainString()
                                             + " Tage Abstand sind erlaubt."));
                         }
@@ -585,8 +586,20 @@ public class MealPlanUseCaseImpl implements MealPlanUseCase {
         return false;
     }
 
-    /** Das Gericht, das sich zu schnell wiederholt — oder null. */
-    private String repeatedDish(List<PlanMeal> planMeals) {
+    /**
+     * Das Gericht, das sich **zu schnell** wiederholt — oder null.
+     *
+     * <p>Der Abstand zweier Abende im Plan ist die Zahl der Abende zwischen
+     * ihnen: ein Plan trägt einen Abend je Tag. Eine Wiederholung ist erst
+     * dann ein Verstoß, wenn ihr Abstand **kleiner** ist als der erlaubte
+     * Mindestabstand der Regel. Der eingestellte Wert ist damit eine
+     * Obergrenze für die Straffheit der Regel, nicht ihr Gegenteil: Sechs
+     * Tage Abstand sind bei einem Mindestabstand von sechs Tagen erlaubt.
+     *
+     * @param limitDays der erlaubte Mindestabstand in Tagen
+     */
+    private RepeatedDish repeatedDish(List<PlanMeal> planMeals, BigDecimal limitDays) {
+        RepeatedDish worst = null;
         for (int first = 0; first < planMeals.size(); first++) {
             for (int second = first + 1; second < planMeals.size(); second++) {
                 PlanMeal one = planMeals.get(first);
@@ -595,12 +608,25 @@ public class MealPlanUseCaseImpl implements MealPlanUseCase {
                 String titleTwo = two.title() == null ? "" : two.title().trim().toLowerCase(Locale.ROOT);
                 boolean sameRecipe = one.recipeId() != null && one.recipeId().equals(two.recipeId());
                 boolean sameTitle = !titleOne.isEmpty() && titleOne.equals(titleTwo);
-                if (sameRecipe || sameTitle) {
-                    return one.title() == null ? two.title() : one.title();
+                if (!sameRecipe && !sameTitle) {
+                    continue;
+                }
+                long distance = second - first;
+                if (BigDecimal.valueOf(distance).compareTo(limitDays) >= 0) {
+                    // Der Abstand ist erlaubt — diese Wiederholung ist kein Verstoß.
+                    continue;
+                }
+                String title = one.title() == null ? two.title() : one.title();
+                if (worst == null || distance < worst.distanceInDays()) {
+                    worst = new RepeatedDish(title, distance);
                 }
             }
         }
-        return null;
+        return worst;
+    }
+
+    /** Ein Gericht, das sich zu schnell wiederholt, mit seinem Abstand in Tagen. */
+    private record RepeatedDish(String title, long distanceInDays) {
     }
 
     // --- Werte des Entwurfs (AC26) ---------------------------------------------------------

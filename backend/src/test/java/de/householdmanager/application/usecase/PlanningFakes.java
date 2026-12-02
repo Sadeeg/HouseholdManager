@@ -421,6 +421,8 @@ final class PlanningFakes {
     static final class RecipeUse implements RecipeUseCase {
 
         private long nextId = 1;
+        private final List<String> proposedUrls = new ArrayList<>();
+        private final List<RecipeCommand> saved = new ArrayList<>();
 
         @Override
         public List<RecipeSummaryView> listRecipes(String userId, long householdId, String query,
@@ -435,6 +437,7 @@ final class PlanningFakes {
 
         @Override
         public ImportProposalView proposeImport(String userId, long householdId, String sourceUrl) {
+            proposedUrls.add(sourceUrl);
             return new ImportProposalView(sourceUrl, "Kartoffelauflauf", 4, 30, 75, null,
                     List.of(new IngredientProposalView("Kartoffeln", new BigDecimal("1.5"), "kg", null,
                             new BigDecimal("2.49"), de.householdmanager.domain.model.RecipeCategory.PRODUCE)),
@@ -443,9 +446,20 @@ final class PlanningFakes {
 
         @Override
         public RecipeView saveRecipe(String userId, long householdId, RecipeCommand command) {
+            saved.add(command);
             return new RecipeView(nextId++, command.sourceUrl(), command.title(), command.baseServings(),
                     command.activeMinutes(), command.totalMinutes(), command.sourceHint(), List.of(), List.of(),
                     Instant.now());
+        }
+
+        /** Die Quellen, die zum Vorschlag angefragt wurden. */
+        List<String> proposedUrls() {
+            return List.copyOf(proposedUrls);
+        }
+
+        /** Die bestätigten Rezepte, die gespeichert wurden. */
+        List<RecipeCommand> saved() {
+            return List.copyOf(saved);
         }
 
         @Override

@@ -47,6 +47,10 @@ public class PantryUseCaseImpl implements PantryUseCase {
             throw new InvalidShoppingListItemException("Ein Bestandsartikel braucht eine Bezeichnung.");
         }
         BigDecimal amount = command.amount() == null ? BigDecimal.ZERO : command.amount();
+        if (amount.signum() < 0) {
+            // Der Bestand wird nie negativ — auch nicht beim Hinzufügen.
+            throw new InvalidShoppingListItemException("Die Menge darf nicht negativ sein.");
+        }
         Instant now = Instant.now(clock);
         PantryStock stock = pantryRepository.addStock(householdId, command.name().trim(),
                 command.unit() == null ? "" : command.unit().trim(), amount, now);

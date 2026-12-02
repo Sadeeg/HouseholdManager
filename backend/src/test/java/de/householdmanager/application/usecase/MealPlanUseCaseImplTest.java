@@ -47,6 +47,7 @@ class MealPlanUseCaseImplTest {
     private PlanningFakes.Recipes recipes;
     private PlanningFakes.Pantry pantry;
     private PlanningFakes.Model model;
+    private PlanningFakes.RecipeUse recipeUse;
     private MealPlanUseCaseImpl useCase;
 
     @BeforeEach
@@ -59,8 +60,9 @@ class MealPlanUseCaseImplTest {
         model = new PlanningFakes.Model();
         PlanningFakes.Households households = new PlanningFakes.Households();
         households.save(Household.builder().id(HOUSEHOLD).name("Haushalt Müller").build());
+        recipeUse = new PlanningFakes.RecipeUse();
         useCase = new MealPlanUseCaseImpl(plans, drafts, rules, recipes, households, pantry, model,
-                new PlanningFakes.RecipeUse(), new PlanningFakes.Members(MEMBER),
+                recipeUse, new PlanningFakes.Members(MEMBER),
                 new MealPlanWriter(plans, drafts), Clock.fixed(FIXED_NOW, ZoneOffset.UTC));
         givenRecipes();
         model.setProposal(sevenMeals(1L, 2L, 3L, 1L, 2L, 1L, 1L));
@@ -376,6 +378,45 @@ class MealPlanUseCaseImplTest {
 
         assertThat(replaced.entries().get(0).recipeId()).isEqualTo(2L);
         assertThat(replaced.entries().get(0).title()).isEqualTo("Lachs mit Kartoffeln");
+    }
+
+    // --- AC19: die Portionszahl je Gericht ändern -------------------------------------------
+
+    @Test
+    void updateDraftServings_changesTheServingsOfTheEvening() {
+        DraftView draft = useCase.createDraft(MEMBER, HOUSEHOLD);
+        long entryId = draft.entries().get(0).id();
+
+        DraftView after = useCase.updateDraftServings(MEMBER, HOUSEHOLD, draft.id(), entryId, 6);
+
+        assertThat(after.entries().get(0).servings()).isEqualTo(6);
+        // Die Änderung ist gespeichert — der Entwurf trägt sie nach dem Neuladen.
+        assertThat(useCase.getDraft(MEMBER, HOUSEHOLD, draft.id()).entries().get(0).servings()).isEqualTo(6);
+    }
+
+    // --- AC21: das fehlende Rezept aus dem Entwurf heraus übernehmen -----------------------
+
+    @Test
+    void importDraftRecipe_importsTheSourceAndLinksTheRecipeToTheEvening() {
+        model.setProposal(List.of(new ProposedMeal("Neues Gericht", null, "https://example.org/neu", 2),
+                new ProposedMeal("Kartoffelauflauf", 1L, null, 2), new ProposedMeal("Kartoffelauflauf", 1L, null, 2),
+                new ProposedMeal("Kartoffelauflauf", 1L, null, 2), new ProposedMeal("Kartoffelauflauf", 1L, null, 2),
+                new ProposedMeal("Kartoffelauflauf", 1L, null, 2), new ProposedMeal("Kartoffelauflauf", 1L, null, 2)));
+        DraftView draft = useCase.createDraft(MEMBER, HOUSEHOLD);
+        long entryId = draft.entries().get(0).id();
+        assertThat(draft.entries().get(0).recipeMissing()).isTrue();
+
+        DraftView after = useCase.importDraftRecipe(MEMBER, HOUSEHOLD, draft.id(), entryId);
+
+        // Das Gericht trägt jetzt ein Rezept — der Abend ist nicht mehr fehlend.
+        assertThat(after.entries().get(0).recipeMissing()).isFalse();
+        assertThat(after.entries().get(0).recipeId()).isNotNull();
+        // Die Quelle des Gerichts wurde abgeholt und als Rezept bestätigt.
+        assertThat(recipeUse.proposedUrls()).containsExactly("https://example.org/neu");
+        assertThat(recipeUse.saved()).extracting(command -> command.sourceUrl())
+                .containsExactly("https://example.org/neu");
+        // Und der Entwurf ist gespeichert: der Zustand überlebt das Neuladen.
+        assertThat(useCase.getDraft(MEMBER, HOUSEHOLD, draft.id()).entries().get(0).recipeMissing()).isFalse();
     }
 
     // --- Hilfen ---------------------------------------------------------------------------------

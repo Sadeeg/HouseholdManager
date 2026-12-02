@@ -17,6 +17,8 @@ import de.householdmanager.application.port.in.MealPlanUseCase;
 import de.householdmanager.application.port.in.MealPlanUseCase.DraftEntryView;
 import de.householdmanager.application.port.in.MealPlanUseCase.DraftView;
 import de.householdmanager.application.port.in.MealPlanUseCase.DraftViolationView;
+import de.householdmanager.application.port.in.MealPlanUseCase.PlanEntryView;
+import de.householdmanager.application.port.in.MealPlanUseCase.PlanView;
 import de.householdmanager.domain.model.DraftNotReleasableException;
 import de.householdmanager.domain.model.RuleType;
 import de.householdmanager.domain.model.UserAccount;
@@ -120,6 +122,18 @@ class MealPlanControllerTest {
     }
 
     @Test
+    void skipEvening_marksTheEveningAsSkipped() throws Exception {
+        givenSignedInAs("alice");
+        when(mealPlanUseCase.skipEvening("alice", 1L, 70L)).thenReturn(plan());
+
+        mockMvc.perform(post("/api/households/1/meal-plans/active/entries/70/skip"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.entries[6].skipped").value(true));
+
+        verify(mealPlanUseCase).skipEvening("alice", 1L, 70L);
+    }
+
+    @Test
     void listDrafts_mapsTheDrafts() throws Exception {
         givenSignedInAs("alice");
         when(mealPlanUseCase.listDrafts("alice", 1L)).thenReturn(List.of(draft(7L, DraftStatusOpen())));
@@ -130,8 +144,19 @@ class MealPlanControllerTest {
                 .andExpect(jsonPath("$[0].violations[0].ruleType").value("MAX_MEAT_DAYS"));
     }
 
-    private DraftView draft(long id, String status) {
-        return new DraftView(id, status, LocalDate.of(2026, 1, 2), LocalDate.of(2026, 1, 8),
+    /** Der aktive Plan mit sieben Abenden — der letzte ist ausgefallen. */
+    private PlanView plan() {
+        List<PlanEntryView> entries = new java.util.ArrayList<>();
+        for (int position = 0; position < 7; position++) {
+            boolean skipped = position == 6;
+            entries.add(new PlanEntryView(70L + position, LocalDate.of(2026, 1, 2).plusDays(position),
+                    skipped ? null : 1L, skipped ? null : "Kartoffelauflauf", skipped ? 0 : 2, 30, skipped));
+        }
+        return new PlanView(5L, LocalDate.of(2026, 1, 2), LocalDate.of(2026, 1, 8),
+                new BigDecimal("28.00"), LocalDate.of(2026, 1, 5), entries);
+    }
+
+    private DraftView draft(long id, String status) {        return new DraftView(id, status, LocalDate.of(2026, 1, 2), LocalDate.of(2026, 1, 8),
                 new BigDecimal("28.00"), new BigDecimal("28.00"), 1, 2, 4,
                 List.of(new DraftEntryView(70L, LocalDate.of(2026, 1, 2), 1L, "Kartoffelauflauf",
                         "https://example.org/auflauf", 2, false, 30)),

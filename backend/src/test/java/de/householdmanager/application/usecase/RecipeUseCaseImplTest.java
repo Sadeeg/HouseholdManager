@@ -188,6 +188,23 @@ class RecipeUseCaseImplTest {
         assertThat(stored.ingredients().get(0).price()).isEqualByComparingTo("3.90");
     }
 
+    // --- AC2: die Quelle muss eine Webseite sein --------------------------------------
+
+    @Test
+    void proposeImport_withAForeignScheme_isRejectedAndSavesNothing() {
+        assertThatThrownBy(() -> useCase.proposeImport(MEMBER, HOUSEHOLD, "file:///etc/passwd"))
+                .isInstanceOf(InvalidRecipeException.class)
+                .hasMessageContaining("http://");
+        assertThat(recipes.saved).isEmpty();
+    }
+
+    @Test
+    void proposeImport_withoutASourceUrl_isRejectedAndSavesNothing() {
+        assertThatThrownBy(() -> useCase.proposeImport(MEMBER, HOUSEHOLD, "   "))
+                .isInstanceOf(InvalidRecipeException.class);
+        assertThat(recipes.saved).isEmpty();
+    }
+
     // --- AC4: Quell-URL und Basisportionenzahl ---------------------------------------
 
     @Test
