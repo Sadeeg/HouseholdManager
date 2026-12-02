@@ -2,6 +2,7 @@ package de.householdmanager.adapters.outbound.recipe;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
@@ -90,6 +91,24 @@ class HttpRecipeSourceFeedAdapterTest {
 
         assertThatThrownBy(() -> adapter().fetch(URL))
                 .isInstanceOf(RecipeImportFailedException.class);
+    }
+
+    /**
+     * Der Abruf **identifiziert sich**. Ohne User-Agent sendet die JVM
+     * „Java/25" — große Quellen (etwa Wikimedia) lehnen solche Requests mit
+     * 403 ab, obwohl die Seite erreichbar ist. Der Adapter tarnt sich
+     * nicht als Browser, sondern nennt sich HouseholdManager.
+     */
+    @Test
+    void fetch_identifiesItselfWithAUserAgent() {
+        server.expect(requestTo(URL))
+                .andExpect(header("User-Agent", "HouseholdManager/1.0 (+Rezeptimport; https://github.com/Sadeeg/HouseholdManager)"))
+                .andRespond(withSuccess("<html><body><p>500 g Spaghetti</p></body></html>",
+                        MediaType.TEXT_HTML));
+
+        adapter().fetch(URL);
+
+        server.verify();
     }
 
     private HttpRecipeSourceFeedAdapter adapter() {

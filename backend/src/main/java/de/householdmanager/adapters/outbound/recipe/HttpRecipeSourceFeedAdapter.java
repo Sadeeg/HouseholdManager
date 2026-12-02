@@ -36,6 +36,17 @@ public class HttpRecipeSourceFeedAdapter implements RecipeSourceFeed {
     /** Jede Marke — sie trennt die Wörter im Fließtext. */
     private static final Pattern TAGS = Pattern.compile("(?is)<[^>]+>");
 
+    /**
+     * Der User-Agent des Abrufs.
+     *
+     * <p>Ohne ihn sendet die JVM „Java/25" — und große Quellen (etwa
+     * Wikimedia) lehnen solche Requests mit **403** ab. Der Abruf schlägt
+     * dann sofort fehl, obwohl die Seite erreichbar ist. Der Adapter
+     * identifies sich deshalb als HouseholdManager; er tarnt sich **nicht**
+     * als Browser.
+     */
+    private static final String USER_AGENT = "HouseholdManager/1.0 (+Rezeptimport; https://github.com/Sadeeg/HouseholdManager)";
+
     /** Die Entities, die eine Rezeptseite üblicherweise verwendet. */
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
@@ -51,6 +62,7 @@ public class HttpRecipeSourceFeedAdapter implements RecipeSourceFeed {
         try {
             html = http.get()
                     .uri(url)
+                    .header("User-Agent", USER_AGENT)
                     .accept(MediaType.TEXT_HTML, MediaType.TEXT_PLAIN)
                     .retrieve()
                     .body(String.class);
