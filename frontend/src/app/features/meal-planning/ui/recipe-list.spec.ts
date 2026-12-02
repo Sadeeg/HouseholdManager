@@ -6,6 +6,10 @@ import { RecipeSummary } from '../model/recipe.model';
 /**
  * AC6: Mitglieder können gespeicherte Rezepte durchsuchen. Die Suche trifft
  * den Titel und die Quell-URL; die Abteilung grenzt zusätzlich ein.
+ *
+ * Issue #45: Ein Rezept ohne Webquelle (aus dem Gerichtstitel erzeugt) trägt
+ * keine Adresse — die Liste nennt das statt einer Adresse, und die Suche
+ * behandelt das fehlende Feld, ohne zu werfen.
  */
 describe('RecipeList', () => {
   beforeEach(() => {
@@ -17,7 +21,7 @@ describe('RecipeList', () => {
   const recipe = (
     id: number,
     title: string,
-    sourceUrl: string,
+    sourceUrl: string | null,
     categories: RecipeSummary['categories'] = ['PRODUCE'],
   ): RecipeSummary => ({
     id,
@@ -99,5 +103,35 @@ describe('RecipeList', () => {
     const fixture = render([], true);
 
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Noch keine Rezepte');
+  });
+
+  it('names the missing web source instead of an address', () => {
+    const fixture = render([recipe(1, 'Linsencurry', null)]);
+
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Ohne Webquelle');
+    expect(text).not.toContain('null');
+  });
+
+  it('does not match a recipe without a web source when searching for an address', () => {
+    const fixture = render([
+      recipe(1, 'Linsencurry', null),
+      recipe(2, 'Kartoffelsuppe', 'https://b.example/2'),
+    ]);
+
+    search(fixture, 'b.example');
+
+    expect(titles(fixture)).toEqual(['Kartoffelsuppe']);
+  });
+
+  it('finds a recipe without a web source by its title', () => {
+    const fixture = render([
+      recipe(1, 'Linsencurry', null),
+      recipe(2, 'Kartoffelsuppe', 'https://b.example/2'),
+    ]);
+
+    search(fixture, 'linsen');
+
+    expect(titles(fixture)).toEqual(['Linsencurry']);
   });
 });

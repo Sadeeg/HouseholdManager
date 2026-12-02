@@ -42,7 +42,11 @@ export const RECIPE_CATEGORY_LABELS: Record<RecipeCategory, string> = {
 export interface RecipeSummary {
   readonly id: number;
   readonly title: string;
-  readonly sourceUrl: string;
+  /**
+   * Die Quelle des Rezepts — `null`, wenn das Rezept ohne Webquelle aus dem
+   * Gerichtstitel erzeugt wurde (Issue #45).
+   */
+  readonly sourceUrl: string | null;
   readonly baseServings: number;
   readonly activeMinutes: number;
   readonly totalMinutes: number;
@@ -71,7 +75,11 @@ export interface RecipeNote {
 /** Ein gespeichertes Rezept mit Zutaten und Notizen. */
 export interface Recipe {
   readonly id: number;
-  readonly sourceUrl: string;
+  /**
+   * Die Quelle des Rezepts — `null`, wenn das Rezept ohne Webquelle aus dem
+   * Gerichtstitel erzeugt wurde (Issue #45).
+   */
+  readonly sourceUrl: string | null;
   readonly title: string;
   readonly baseServings: number;
   readonly activeMinutes: number;
@@ -97,6 +105,9 @@ export interface IngredientProposal {
  *
  * Der Vorschlag nennt Zutaten, Mengen, Zeiten, Abteilungen, Preise und
  * Hinweise. Quelltext und Modellantwort stehen nie darin.
+ *
+ * Die Quelle ist hier Pflicht: der Vorschlag entsteht aus der manuellen
+ * Übernahme über eine URL (Issue #45) — dort bleibt die Quelle Pflicht.
  */
 export interface RecipeImportProposal {
   readonly sourceUrl: string;
@@ -146,12 +157,28 @@ export const RECIPE_URL_MAX_LENGTH = 1000;
 export const RECIPE_TITLE_MAX_LENGTH = 300;
 export const RECIPE_NOTE_MAX_LENGTH = 2000;
 
+/** Der Hinweis für ein Rezept ohne Webquelle (Issue #45). */
+export const RECIPE_WITHOUT_SOURCE_LABEL = 'Ohne Webquelle';
+
+/**
+ * Die Anzeige der Quelle eines Rezepts.
+ *
+ * Ein Rezept ohne Webquelle (aus dem Gerichtstitel erzeugt) trägt keine
+ * Adresse — die Anzeige nennt das statt eines leeren Absatzes.
+ */
+export function formatSource(sourceUrl: string | null): string {
+  return sourceUrl === null || sourceUrl.trim() === '' ? RECIPE_WITHOUT_SOURCE_LABEL : sourceUrl;
+}
+
 /**
  * Filtert die Rezepte nach Suchtext und Abteilung (AC6).
  *
  * Der Suchtext trifft den Titel und die Quell-URL; leerer Text passt auf
  * alles. Die Abteilungsfilterung ist ein Oder über die Abteilungen des
  * Rezepts — ein Rezept ohne Abteilung passt nur bei „alle Abteilungen".
+ *
+ * Ein Rezept ohne Webquelle (Quelle `null`) trifft eine Suche nach einer
+ * Adresse nie — es hat keine (Issue #45).
  */
 export function filterRecipes(
   recipes: readonly RecipeSummary[],
@@ -166,8 +193,10 @@ export function filterRecipes(
     if (needle === '') {
       return true;
     }
+    const source = recipe.sourceUrl;
     return (
-      recipe.title.toLowerCase().includes(needle) || recipe.sourceUrl.toLowerCase().includes(needle)
+      recipe.title.toLowerCase().includes(needle) ||
+      (source !== null && source.toLowerCase().includes(needle))
     );
   });
 }

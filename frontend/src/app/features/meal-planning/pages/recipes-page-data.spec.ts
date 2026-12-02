@@ -75,4 +75,32 @@ describe('RecipesPage mit echter Datenquelle', () => {
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(text).toContain('Die Rezepte konnten nicht geladen werden.');
   });
+
+  it('zeigt eine Rezept ohne Webquelle ohne Fehler (Issue #45)', async () => {
+    fixture = TestBed.createComponent(RecipesPage);
+    fixture.detectChanges();
+
+    httpMock
+      .expectOne('/api/households/4/recipes')
+      .flush([
+        {
+          id: 1,
+          title: 'Linsencurry',
+          sourceUrl: null,
+          baseServings: 4,
+          activeMinutes: 20,
+          totalMinutes: 45,
+          categories: ['PRODUCE'],
+          totalPrice: 13,
+        },
+      ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Linsencurry');
+    expect(text).toContain('Ohne Webquelle');
+    expect(text).not.toContain('null');
+    expect(text).not.toContain('Die Rezepte konnten nicht geladen werden.');
+  });
 });

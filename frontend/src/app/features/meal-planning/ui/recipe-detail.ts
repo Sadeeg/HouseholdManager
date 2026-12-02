@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
 
-import { RECIPE_CATEGORY_LABELS, Recipe, RecipeIngredient } from '../model/recipe.model';
+import { RECIPE_CATEGORY_LABELS, Recipe, RecipeIngredient, formatSource } from '../model/recipe.model';
 import { formatAmount, formatCount, formatDate, formatEuro } from '../model/format.model';
 
 /**
@@ -21,7 +21,7 @@ import { formatAmount, formatCount, formatDate, formatEuro } from '../model/form
           {{ formatCount(recipe().activeMinutes) }} min aktiv ·
           {{ formatCount(recipe().totalMinutes) }} min gesamt
         </p>
-        <p class="mp-list__meta">{{ recipe().sourceUrl }}</p>
+        <p class="mp-list__meta">{{ formatSource(recipe().sourceUrl) }}</p>
       </div>
 
       @if (recipe().sourceHint) {
@@ -118,6 +118,7 @@ export class RecipeDetail {
   protected readonly formatEuro = formatEuro;
   protected readonly formatDate = formatDate;
   protected readonly formatCount = formatCount;
+  protected readonly formatSource = formatSource;
 
   protected amountOf(ingredient: RecipeIngredient): string {
     const amount = formatAmount(ingredient.amount);

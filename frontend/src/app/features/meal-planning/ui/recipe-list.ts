@@ -6,6 +6,7 @@ import {
   RecipeCategory,
   RecipeSummary,
   filterRecipes,
+  formatSource,
 } from '../model/recipe.model';
 import { formatCount, formatEuro } from '../model/format.model';
 
@@ -72,7 +73,7 @@ import { formatCount, formatEuro } from '../model/format.model';
                 {{ formatCount(recipe.totalMinutes) }} min gesamt ·
                 {{ formatEuro(recipe.totalPrice) }}
               </p>
-              <p class="mp-list__meta">{{ recipe.sourceUrl }}</p>
+              <p class="mp-list__meta">{{ formatSource(recipe.sourceUrl) }}</p>
             </div>
             <div class="mp-actions">
               @for (entry of recipe.categories; track entry) {
@@ -113,6 +114,7 @@ export class RecipeList {
 
   protected readonly formatCount = formatCount;
   protected readonly formatEuro = formatEuro;
+  protected readonly formatSource = formatSource;
 
   protected onSearch(event: Event): void {
     this.search.set((event.target as HTMLInputElement).value);
