@@ -200,6 +200,40 @@ Lehren als Regeln überführen.
   den Use Case. Der Guard ist damit kein Ersatz für die Semantik, sondern
   ihre Absicherung.
 
+### 1.6 Die Wiederholungsregel verglich ihren Grenzwert nie
+
+- **Symptom:** Die Hausregel „Wiederholungsabstand" meldete **jede** Wiederholung
+  eines Gerichts als Verstoß. Eine Regel „6 Tage Abstand" machte jeden Plan
+  unbrauchbar, in dem ein Gericht zweimal vorkommt — auch dann, wenn der
+  Abstand genau 6 Tage betrug.
+- **Ursache:** Die Prüfung suchte nur nach *einer* Wiederholung
+  (`repeatedDish`) und verglich den **Grenzwert der Regel nie** mit dem
+  Abstand. Der Wert der Regel wurde gelesen und im Meldungstext wiederholt —
+  mehr tat er nicht.
+- **Nachbesserung:** Der Abstand zweier Abende wird gemessen (ein Plan trägt
+  einen Abend je Tag); ein Verstoß entsteht **nur**, wenn der Abstand kleiner
+  ist als der erlaubte Mindestabstand. Die Grenze ist **inklusiv**, der
+  kleinste Abstand zählt, und der Titel-Vergleich greift auch ohne
+  Rezeptkennung.
+- **Lehre:** Eine Regel, die einen **Grenzwert** hat, muss ihn auch
+  **vergleichen**. „Ein Verstoß liegt vor" und „der Grenzwert ist eingehalten"
+  sind zwei verschiedene Aussagen — wer nur die erste prüft, hat die Regel
+  nicht implementiert, sondern ihre Wirkung **strenger** gemacht als
+  beabsichtigt. Und: die Regel ist **inklusiv** zu lesen — „mindestens 6 Tage
+  Abstand" erlaubt genau 6 Tage.
+
+### 1.7 „Zum Vorrat hinzufügen" ließ negative Mengen durch
+
+- **Symptom:** Die **Korrektur** des Bestands war gegen negative Mengen
+  geschützt, das **Hinzufügen** nicht. Über die Oberfläche konnte ein
+  Bestandsartikel mit einer negativen Menge angelegt werden.
+- **Ursache:** Die Prüfung saß nur in `correctStock`, nicht in `addStock`.
+- **Nachbesserung:** Beide Wege prüfen die Menge; ein negativer Zugang wird
+  abgelehnt und es entsteht kein Bestandsartikel.
+- **Lehre:** Zwei Wege, die **denselben Zustand** verändern (hier: den
+  Bestand), brauchen **dieselbe** Prüfung. Sonst schützt die eine Tür und die
+  andere bleibt offen.
+
 ---
 
 ## 3. Offen (Phase 2)
