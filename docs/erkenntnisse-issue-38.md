@@ -234,6 +234,43 @@ Lehren als Regeln überführen.
   Bestand), brauchen **dieselbe** Prüfung. Sonst schützt die eine Tür und die
   andere bleibt offen.
 
+### 1.8 Die Seiten zeigten den Fehler trotz geladener Daten
+
+- **Symptom:** Alle neun Seiten der Essensplanung meldeten dauerhaft „Die
+  Rezepte konnten nicht geladen werden." (und Entsprechendes) — **obwohl** das
+  Backend die Daten mit 200 lieferte. Der nginx-Log zeigte die Antworten
+  korrekt; die Oberfläche zeigte den Fehler.
+- **Ursache:** `httpResource.error()` liefert **`undefined`**, wenn kein
+  Fehler vorliegt. Der Fehlertest der Seiten lautete `error() !== null` — und
+  `undefined !== null` ist **wahr**. Die Seite hielt ihre geladenen Daten für
+  einen Fehler. Die älteren Bereiche (Aufgaben, Mülltermine) prüfen mit dem
+  locken Vergleich `!= null` und arbeiten korrekt — der Unterschied war
+  stillschweigend entstanden.
+- **Nachbesserung:** Alle neun Seiten und die vier Datenzugriffe des Features
+  prüfen jetzt mit `!= null`. Der Regressionstest
+  `recipes-page-data.spec.ts` rendert die Seite mit der **echten**
+  Datenquelle: 200 mit Daten muss die Liste zeigen, 500 den Fehlerzustand.
+- **Lehre:** Ein Signal-Fehler wird **locker** auf `null` geprüft
+  (`error() != null`) — nie streng. Und: ein Test mit einem **Attrappen**-Data-
+  Service findet diesen Fehler nicht, weil dort `error()` per Attrappe `null`
+  ist und der Vergleich unauffällig bleibt. Der Beweis braucht die **echte**
+  Datenquelle (oder die echte Oberfläche im Browser).
+
+### 1.9 Der Quellenabruf schickte keinen User-Agent
+
+- **Symptom:** Der Rezeptimport meldete „Die Rezeptquelle konnte nicht gelesen
+  werden." — obwohl die Seite erreichbar war.
+- **Ursache:** Die JVM sendet „Java/25" als User-Agent. Große Quellen (etwa
+  Wikimedia) lehnen solche Requests mit **403** ab.
+- **Nachbesserung:** Der Adapter identifiziert sich als HouseholdManager (er
+  tarnt sich nicht als Browser). Zweiter Fall im selben Lauf: Der
+  Docker-Bridge hat oft **keine IPv6-Route** — die JVM löst zuerst IPv6 auf
+  und verbindet ins Leere. Der Stack startet das Backend jetzt mit
+  `-Djava.net.preferIPv4Stack=true`.
+- **Lehre:** Ein **Hintergrundabruf** braucht eine **Erkennung** (User-Agent)
+  und eine **Netzvariante** (IPv4 zuerst in Containern ohne IPv6-Route).
+  Beides gehört in die **Konfiguration**, nicht in den Anwendungscode.
+
 ---
 
 ## 3. Offen (Phase 2)
