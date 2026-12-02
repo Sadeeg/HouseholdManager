@@ -54,6 +54,33 @@
   Liste und Detail zeigen „Ohne Webquelle" statt einer Adresse; die Suche
   behandelt das fehlende Feld.
 
+### 1.4 Gleichzeitige Modellaufrufe haben den Modellserver überlastet
+
+- **Symptom:** Aus dem Browser kam `POST …/drafts/4/entries/23/recipe → 503`.
+  Das Backend protokollierte `Das Modell ist nicht erreichbar:
+  RestClientException` — der Aufruf hatte **exakt 600 s** gedauert (die
+  Zeitgrenze des Modellaufrufs).
+- **Ursache:** Das Modell verarbeitet **nur einen Request gleichzeitig**
+  (lokaler Modellserver). Ein zweiter Aufruf — etwa eine Entwurfserzeugung
+  neben einer Rezeptübernahme — überlastet den Server: er bricht die
+  Verbindung ab oder hält den zweiten Aufruf in seiner Warteschlange, bis
+  die Zeitgrenze überschritten ist. Beides sah für die Anwendung aus wie
+  ein Ausfall.
+- **Nachbesserung:** Der Adapter führt die Modellaufrufe **nacheinander** aus
+  (ein Durchlass, `Semaphore`). Ein zweiter Aufruf wartet, statt den Server
+  zu überlasten; die Wartezeit zählt **nicht** gegen die Zeitgrenze des
+  Aufrufs — die beginnt erst, wenn der Server an der Reihe ist. Dauert das
+  Warten länger als die Zeitgrenze, meldet der Adapter ein **ausgelastetes**
+  Modell.
+- **Meldungen:** Die Fälle werden unterschieden — „nicht rechtzeitig
+  geantwortet" (Zeitüberschreitung), „nicht erreichbar" (Ausfall),
+  „ausgelastet" (Wartezeit überschritten). Die Oberfläche kann den Status
+  nicht unterscheiden und nennt beide Fälle in einem Satz.
+- **Nachweis:** Zwei gleichzeitige Übernahmen gegen den laufenden Stack:
+  `HTTP 200 in 0,3 s` und `HTTP 200 in 22,8 s` — kein 503, keine Warnung im
+  Backend-Log. Ohne die Serialisierung waren dieselben Aufrufe mit 503
+  abgebrochen worden.
+
 ## 2. Lehren ohne Fehler (Vorkehrungen)
 
 ### 2.1 Eine erfundene Quelle ist kein Fehler, sondern eine leere Angabe
@@ -85,6 +112,21 @@
   Quelle), darf nicht zur **fachlichen** Pflicht werden. Das Handwerk des
   Modells ändert sich; das Fachmodell trägt beide Fälle (mit und ohne
   Quelle).
+
+### 2.4 Ein Server, der nur einen Aufruf verarbeitet, verträgt keine Warteschlange
+
+- **Befund:** Zwei parallele Aufrufe an ein lokales Modell haben den Server
+  überlastet: Verbindungsabbruch oder ein Aufruf, der in der Warteschlange
+  des Servers bis zum Zeitüberschreitung hängen blieb.
+- **Lehre:** Die **Anwendung** muss die Einparallelität des Anbieters
+  kennen und selbst begrenzen. Das gilt besonders für einen **lokalen**
+  Dienst: er ist weder schnell noch parallel. Ein Durchlass im Adapter (der
+  einzigen Stelle, die den Anbieter spricht) ist die richtige Stelle — nicht
+  im Use Case und nicht in der Oberfläche.
+- **Lehre:** Die **Wartezeit** vor einem Aufruf und die **Zeitgrenze** des
+  Aufrufs sind zwei verschiedene Zeiten. Ein Aufruf, der 9 Minuten auf den
+  Durchlass wartet, hat nicht 9 Minuten „gebraucht" — er hat gar nicht
+  stattgefunden.
 
 ## 3. Offen
 
