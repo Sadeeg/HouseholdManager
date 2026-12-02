@@ -79,7 +79,13 @@ householdmanager:
     api-key: ${MODEL_API_KEY:}
     name: ${MODEL_NAME:}
     # Zeitgrenze des Modellaufrufs und des Quellenabrufs.
-    timeout: ${HOUSEHOLDMANAGER_MODEL_TIMEOUT:30s}
+    #
+    # Die Grenze muss **größer** sein als die Antwortzeit des Modells: ein
+    # Entwurf ruft das Modell mehrfach auf (Vorschlag plus bis zu drei
+    # Nachbesserungen), ein einzelner Aufruf dauerte im Betrieb rund 90
+    # Sekunden. Der Reverse-Proxy muss dieselbe Kette tragen können
+    # (`frontend/nginx.conf`).
+    timeout: ${HOUSEHOLDMANAGER_MODEL_TIMEOUT:600s}
   planning:
     # Tageslauf der Essensplanung: drei Tage vor dem letzten Abend des
     # aktiven Plans entsteht ein Entwurf (Issue #38). Der Zeitpunkt ist für
