@@ -31,12 +31,26 @@ trägt der ARC-Agent hier ein.
 | **Protokollfehler** | Telegram hat die Anfrage fachlich abgelehnt (HTTP 200 mit `ok: false` — unbekannter Chat, ungültige Kennung). Er wird protokolliert, aber **nicht** wiederholt (`TelegramProtocolException`). |
 | **Erinnerung** | Die Nachricht am Abend vor einem Mülltermin mit dessen Abfalltyp und Datum; fasst alle Abfalltypen des Folgetags in **einer** Nachricht zusammen. |
 | **Wochenübersicht** | Die Nachricht mit allen Müllterminen der kommenden Woche (Montag–Sonntag), aufsteigend nach Datum. |
+| **Rezept** | Ein Gericht mit Quell-URL, Basisportionenzahl, Abteilung, Zeiten, Hinweisen und Zutaten (Menge, Preis, Abteilung); je Haushalt. |
+| **Zutat** | Bestandteil eines Rezepts mit Menge, Preis und Abteilung. |
+| **Basisportionenzahl** | Die Portionenzahl, für die die Mengen eines Rezepts gelten; die Haushaltsmenge ergibt sich aus dem Faktor Portionszahl ÷ Basisportionenzahl. |
+| **Hausregel / Regelart** | Vorgabe des Haushalts an den Plan, je Haushalt eine Zeile je Regelart (Zutat ausschließen, höchste Fleischtage, höchste aktive Zeit, höchstes Wochenbudget, Wiederholungsabstand, Mindestzahl Fischtage, Mindestzahl vegetarische Tage). Eine Regelart **ohne Wert wirkt nicht**. |
+| **Planperiode** | Die sieben Abende einer Planwoche; die Perioden eines Haushalts bilden eine lückenlose Kette. |
+| **Aktiver Plan** | Die Planperiode, die gerade gilt; sie endet an ihrem letzten Abend, die nächste beginnt am Abend danach. |
+| **Planentwurf** | Ein erzeugter, noch nicht freigegebener Plan (UI: „Entwurf"); Zustände: offen, aktiv, verworfen. |
+| **Gericht (Planzeile)** | Ein Eintrag im Plan: ein Rezept an einem Abend mit der Portionszahl des Haushalts; ein Gericht ohne Rezept ist **fehlend**. |
+| **Planwert / Nettowert** | Summe der Rezeptpreise des Plans bzw. die Einkaufsliste nach Vorratsabzug; die Budgetregel prüft den **Planwert**. |
+| **Abteilung** | Eine der festen Warengruppen (Obst & Gemüse, Fleisch & Wurst, Fisch & Meeresfrüchte, Milchprodukte & Eier, Trockenware & Konserven, Getränke, Gewürze & Vorrat). |
+| **Vorratsbestand** | Je Haushalt gepflegte Menge je Artikel; er wächst beim Abhaken eines Einkaufsartikels und sinkt durch eine Verbrauchsbuchung. |
+| **Verbrauchsbuchung** | Eintrag, der den Vorratsbestand verringert; mehr als vorhanden wird abgelehnt. |
+| **Einkaufsliste** | Die zu kaufenden Artikel aus dem aktiven Plan zuzüglich eigener Einträge, abzüglich des Vorratsbestands; eigene Einträge überstehen den Planwechsel. |
+| **Quellhinweis / Notiz** | Ein Hinweis, der aus der Rezeptquelle übernommen wurde / ein selbst geschriebener Hinweis eines Mitglieds zum Gericht. |
 
 ## Architektur
 
 | Begriff | Bedeutung |
 |---------|-----------|
-| **Bounded Context** | Abgeschlossener fachlicher Bereich mit eigenem Modell (hier: Haushalt, Aufgabe, Ausgabe, Termin). |
+| **Bounded Context** | Abgeschlossener fachlicher Bereich mit eigenem Modell (hier: Haushalt, Aufgabe, Müllkalender, Benachrichtigung, Essensplanung, Ausgabe, Termin). |
 | **Port** | Schnittstelle, die die Anwendung anbietet (Inbound) oder braucht (Outbound). Nur die Schnittstelle, keine Technik. |
 | **Adapter** | Implementierung eines Ports an der Grenze: REST-Controller (ein-/ausgehend), JPA-Repository (ausgehend). |
 | **Use Case** | Eine fachliche Fähigkeit der Anwendung; orchestriert, prüft Invarianten, ist die Transaktionsgrenze. |
@@ -62,6 +76,9 @@ trägt der ARC-Agent hier ein.
 | **Zustellvermerk** (Architektur) | Persistenter Zustand je Nachricht im Fachkern; trägt die Versuchszählung, damit „höchstens drei Versuche" über einen Neustart hinweg gilt (ADR 0007). |
 | **Fremdprotokoll** | Das Format oder die API eines externen Dienstes (ICS, Bot-API) — bleibt vollständig im ausgehenden Adapter, der Port bleibt protokollfrei (ADR 0006, ADR 0007). |
 | **ICS** | Das Austauschformat der Abholtermine (iCalendar): `VCALENDAR` mit `VEVENT`-Ereignissen; ausgewertet wird es mit `ical4j` **im ausgehenden Adapter** — die Anwendung kennt das Format nicht (ADR 0006). |
+| **Sprachmodell (Adapter)** | Adapter hinter dem Port `PlanningModel`, der Vorschläge für Rezeptimport und Planentwurf erzeugt; Anbieter- und Protokollkenntnis endet an der Adaptergrenze (ADR 0008). |
+| **Vorschlag** | Das Ergebnis eines Modells oder einer Rezeptquelle — unbestätigt, nie gespeichert ohne menschliche Bestätigung. |
+| **Rezeptquelle (Adapter)** | Adapter hinter dem Port `RecipeSourceFeed`; holt den Rohtext einer vom Mitglied angegebenen URL und liefert ihn ungedeutet zurück (ADR 0008). |
 
 ## Prozess
 

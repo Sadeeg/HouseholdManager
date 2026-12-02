@@ -69,6 +69,31 @@ householdmanager:
     # Abruf der öffentlichen Quelle; ein hängender Entsorger darf den Lauf und
     # das Speichern nicht blockieren (Annahme 7).
     timeout: ${HOUSEHOLDMANAGER_WASTE_TIMEOUT:5s}
+  model:
+    # Das Planungsmodell (Issue #38): ein OpenAI-kompatibler Endpunkt.
+    # Ohne MODEL_API_KEY (oder ohne MODEL_BASE_URL) gibt es keinen
+    # Modellzugang — die betroffenen Funktionen (Importvorschlag,
+    # Entwurfserzeugung) melden 503. Die Defaults sind leer: die Anwendung
+    # startet auch ohne .env.
+    base-url: ${MODEL_BASE_URL:}
+    api-key: ${MODEL_API_KEY:}
+    name: ${MODEL_NAME:}
+    # Zeitgrenze des Modellaufrufs und des Quellenabrufs.
+    #
+    # Die Grenze muss **größer** sein als die Antwortzeit des Modells: ein
+    # Entwurf ruft das Modell mehrfach auf (Vorschlag plus bis zu drei
+    # Nachbesserungen), ein einzelner Aufruf dauerte im Betrieb rund 90
+    # Sekunden. Der Reverse-Proxy muss dieselbe Kette tragen können
+    # (`frontend/nginx.conf`).
+    timeout: ${HOUSEHOLDMANAGER_MODEL_TIMEOUT:600s}
+  planning:
+    # Tageslauf der Essensplanung: drei Tage vor dem letzten Abend des
+    # aktiven Plans entsteht ein Entwurf (Issue #38). Der Zeitpunkt ist für
+    # den Nutzer nicht einstellbar.
+    draft-cron: ${HOUSEHOLDMANAGER_PLANNING_DRAFT_CRON:0 0 4 * * *}
+    # Die Zone der Planung: „morgen" und „die nächsten sieben Abende"
+    # rechnen in dieser Zone.
+    zone: ${HOUSEHOLDMANAGER_PLANNING_ZONE:Europe/Berlin}
   telegram:
     # Bot-Token des Telegram-Bots — ein Geheimnis aus der .env. Ohne Token
     # läuft kein Bot: der Bot-Eingang startet nicht, und die Oberfläche

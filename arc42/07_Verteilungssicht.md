@@ -60,6 +60,11 @@
 | `HOUSEHOLDMANAGER_TELEGRAM_ZONE` | `Europe/Berlin` | Zeitzone der Benachrichtigung (`householdmanager.telegram.zone`) — „morgen" und „kommende Woche" rechnen in dieser Zone |
 | `HOUSEHOLDMANAGER_TELEGRAM_POLL_INTERVAL_MS` | `5000` | Abstand zwischen zwei Abfragen des Long-Polls (`householdmanager.telegram.poll-interval-ms`) |
 | `HOUSEHOLDMANAGER_TELEGRAM_TIMEOUT` | `10s` | Zeitgrenze des HTTP-Clients der Bot-API (`householdmanager.telegram.timeout`) |
+| `HOUSEHOLDMANAGER_MEAL_PLAN_DRAFT_CRON` | — | Taktung des Planerzeugungs-Laufs (`householdmanager.meal-plan.draft-cron`) — Uhrzeit in Runde 3 festzulegen (ADR 0008) |
+| `HOUSEHOLDMANAGER_MEAL_PLAN_ZONE` | `Europe/Berlin` | Zeitzone der Planperioden und des Laufs (`householdmanager.meal-plan.zone`) — der Auslösetag „drei Tage vor dem letzten Abend" rechnet in dieser Zone (ADR 0008) |
+| `HOUSEHOLDMANAGER_MODEL_BASE_URL` | — | Endpunkt des OpenAI-kompatiblen Modells (`householdmanager.model.base-url`) — Runde 3 (ADR 0008) |
+| `HOUSEHOLDMANAGER_MODEL_API_KEY` | — | **Secret** des Modellanbieters (`householdmanager.model.api-key`) — nie im Repository, nie in einem Issue, nie in der Oberfläche (ADR 0008) |
+| `HOUSEHOLDMANAGER_MODEL_TIMEOUT` | — | Zeitgrenze des Modellaufrufs (`householdmanager.model.timeout`) — Runde 3 (ADR 0008) |
 
 ## Ausgehende Verbindungen (Egress)
 
@@ -88,6 +93,26 @@ neuen Abhängigkeiten dazu — die Benachrichtigung läuft in derselben
 Anwendung (ADR 0003, ADR 0007). Der Bot-Token kommt aus der `.env`, die der
 Backend-Container read-only einbindet; ein eigener `environment:`-Eintrag in
 `compose.yml` ist dafür nicht nötig.
+
+### Sprachmodell und Rezeptquellen
+
+Für die Essensplanung braucht der Backend-Container zusätzlichen
+**ausgehenden** Netzzugriff:
+
+- zum **Sprachmodell** (HTTPS, OpenAI-kompatibler Endpunkt) — für
+  Importvorschläge, Entwurfserzeugung und Nachbesserung;
+- zu den **Rezeptquellen** im Internet (HTTPS) — für den vom Mitglied
+  eingegebenen Abruf.
+
+Beide Zugriffe laufen über den vorhandenen `RestClient`; es kommen **keine**
+neuen Container und **keine** neuen Ports dazu. Die **Zugangsdaten** des
+Modells kommen aus der `.env` (Secret, wie der Bot-Token) — der
+Bot-Token-Typ wird dafür nicht wiederverwendet, jeder Geheimnis-Typ ist ein
+eigener Record (Muster aus arc42/08).
+
+> **Offen:** Welcher Client (eigener `RestClient` gegen ein
+> OpenAI-kompatibles Protokoll oder ein SDK des Anbieters), welches
+> Kostenlimit und welche Zeitgrenzen — Runde 3 (ADR 0008, O1/O2).
 
 ## Betrieb
 

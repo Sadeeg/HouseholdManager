@@ -3,6 +3,7 @@ package de.householdmanager;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import de.householdmanager.adapters.outbound.ics.IcsWasteCalendarFeed;
+import de.householdmanager.adapters.outbound.model.OpenAiPlanningModelAdapter;
 import de.householdmanager.adapters.outbound.telegram.TelegramApiClient;
 import de.householdmanager.application.port.in.NotificationDispatchUseCase;
 import de.householdmanager.application.port.in.TelegramChatUseCase;
@@ -28,8 +29,9 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * <p>Geprüft wird mehr als der Start allein:
  *
  * <ul>
- *   <li>die beiden HTTP-Clients sind eindeutig zuordenbar — die Anwendung
- *       braucht einen für die ICS-Quelle und einen für die Telegram-Bot-API;
+ *   <li>die HTTP-Clients sind eindeutig zuordenbar — die Anwendung
+ *       braucht einen für die ICS-Quelle, einen für die Telegram-Bot-API
+ *       und einen für die Planung (Modell und Rezeptquelle, Issue #38);
  *   <li>der Benachrichtigungs-Use Case ist ohne eigene {@code @Bean}-Methode
  *       baubar — die Anwendung darf keine Konstruktor-Hilfe brauchen;
  *   <li>die Migrationen laufen gegen eine echte PostgreSQL-Instanz und
@@ -47,6 +49,11 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
         "nextcloud.base-url=",
         "nextcloud.admin-user=",
         "nextcloud.admin-app-password=",
+        // Kein Modellzugang: der Importvorschlag meldet 503 (Annahme 1 des
+        // Issues). Die Anwendung startet trotzdem.
+        "householdmanager.model.base-url=",
+        "householdmanager.model.api-key=",
+        "householdmanager.model.name=",
 })
 class ApplicationContextTest {
 
@@ -64,12 +71,15 @@ class ApplicationContextTest {
     }
 
     /**
-     * Die beiden HTTP-Clients sind eindeutig: ohne Qualifizier gäbe es zwei
+     * Die HTTP-Clients sind eindeutig: ohne Qualifizier gäbe es mehrere
      * Kandidaten vom Typ {@code RestClient} und der Start bricht ab.
+     *
+     * <p>Drei Clients: die ICS-Quelle, die Telegram-Bot-API und die Planung
+     * (Modell und Rezeptquelle, Issue #38).
      */
     @Test
     void theHttpClientsAreDistinguishable() {
-        assertThat(context.getBeanNamesForType(RestClient.class)).hasSize(2);
+        assertThat(context.getBeanNamesForType(RestClient.class)).hasSize(3);
     }
 
     /**

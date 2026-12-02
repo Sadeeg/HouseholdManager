@@ -25,6 +25,11 @@
 | Q18 | Eine neue fachliche Regel ändert sich | Sie berührt **eine** Klasse im `domain`/`application` des Benachrichtigungs-Kontexts; der Müllkalender und die Telegram-Adapter bleiben unberührt | hoch | Ports & Adapters, Architekturregeln (Contextgrenze) |
 | Q19 | Telegram ist nicht erreichbar oder lehnt eine Nachricht ab | Der Start ist unauffällig; ein **Zustellfehler** zählt den Versuch und wird beim nächsten stündlichen Lauf wiederholt, ein **Protokollfehler** nicht; die übrigen Chats und Haushalte laufen weiter | hoch | `NotificationDispatchUseCaseImplTest`, `TelegramBotInputAdapterTest` |
 | Q20 | Die Anwendung wird heruntergefahren | Der Long-Poll-Thread endet mit dem Shutdown und blockiert ihn nicht; ein Neustart verliert den persistenten Versuchszähler nicht | hoch | `TelegramBotInputAdapterTest`, `NotificationDeliveryRepositoryAdapterTest` |
+| Q21 | Das Sprachmodell ist nicht erreichbar oder liefert nichts Verwertbares | Es entsteht **kein** Entwurf und **kein** leerer Entwurf; der aktive Plan bleibt unverändert; der Fehler wird protokolliert, die Oberfläche nennt nur allgemein den Grund | hoch | `PlanDraftUseCaseImplTest` (Modellport gemockt) |
+| Q22 | Ein Rezeptimport bricht mittendrin ab | Es wird **nichts** gespeichert — ein Rezept entsteht vollständig oder gar nicht; die Eingabe bleibt erhalten | hoch | `RecipeUseCaseImplTest` |
+| Q23 | Die Hausregel-Prüfung wird geprüft | Die Prüfung läuft **ohne Netz und ohne Modell**: ein Test prüft einen Regelverstoß am gemockten Vorschlag | hoch | `HouseholdRuleCheckerTest` (Use Case + Mockito) |
+| Q24 | Der Planerzeugungs-Lauf wird geprüft | Der Test läuft ohne Wartezeit, Netz und Datenbank — der Auslösetag („drei Tage vor dem letzten Abend") ergibt sich aus einer festen `Clock`; ein nicht passender Tag erzeugt nichts | hoch | `MealPlanDraftJobTest`, `PlanDraftUseCaseImplTest` |
+| Q25 | Ein Rezept ist auf einen Entwurf bezogen und soll gelöscht werden | Die Regel ist eindeutig: der Entwurf bleibt nachvollziehbar (Referenz bleibt bestehen) oder die Löschung wird verhindert — festgelegt und getestet | mittel | offen — Runde 3 (ADR 0008, O5) |
 
 ## Nicht-funktionale Anforderungen
 
@@ -38,6 +43,8 @@
 | Bedienbarkeit | Ein Feature ohne Einarbeitung nutzbar | pro Feature zu prüfen (Abnahme) |
 | Aktualität | Der Stand weist Veraltung **aus**, statt stillschweigend veraltete Daten zu zeigen; die Oberfläche leitet die Veraltung nicht aus dem Zeitstempel ab | umgesetzt — das Veraltet-Flag kommt vom Server |
 | Fremdformat | Das ICS-Format bleibt im ausgehenden Adapter; die Anwendung kennt keine Fremdbibliothek und kein Fremdformat | umgesetzt (ADR 0006) |
+| Nichtdeterminismus | Das Sprachmodell liefert **Vorschläge**; jede Übernahme und jede Freigabe bestätigt ein Mensch; die Regelprüfung selbst ist deterministisch | umzusetzen (ADR 0008) |
+| Verfügbarkeit | Ohne Sprachmodell bleibt der Kontext eingeschränkt bedienbar (Bestand, Regeln, Vorrat, Liste, von Hand gesetzter Plan) | umzusetzen (ADR 0008, O2) |
 
 > **Offen:** Prioritäten bestätigen, Schwellenwerte für Performance und
 > Verfügbarkeit festlegen.

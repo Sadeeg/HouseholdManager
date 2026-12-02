@@ -39,6 +39,7 @@ Fachlogik:
 | **Scheduler** | `WasteSyncJob`, `NotificationDispatchJob`, `NotificationRetryJob` | Cron, konfiguriert im Composition Root (ADR 0005, 0007) |
 | **Geplanter Abruf** | Teil des `WasteSyncJob` | je Haushalt, isoliert |
 | **Bot-Eingang** | `TelegramBotInputAdapter` | Chat-Nachricht aus Telegram (Long-Poll) |
+| **Scheduler (Essensplanung)** | `MealPlanDraftJob` | Cron — löst genau einen Use Case aus (ADR 0008) |
 
 **Fehlerisolierung:** ein fehlerhafter Haushalt stoppt den Lauf nicht. Der
 Adapter protokolliert, fährt mit dem nächsten fort und beendet den Job ohne
@@ -126,6 +127,59 @@ Der **Empfang** läuft nicht über HTTP, sondern über einen Abfragelauf:
 Damit gibt es **keinen** öffentlich erreichbaren Endpunkt für Telegram —
 nur Egress (ADR 0007, O1).
 
+### Der Planerzeugungs-Lauf (Essensplanung)
+
+Der Planerzeugungs-Lauf folgt demselben Muster wie der Tageslauf und der
+Benachrichtigungslauf (ADR 0005, ADR 0007, ADR 0008):
+
+```text
+1. MealPlanDraftJob (Cron, Europe/Berlin) löst genau einen Use Case aus —
+   keine Fachlogik im Adapter
+2. Der Use Case bestimmt je Haushalt aus der Clock den Auslösetag:
+   „drei Tage vor dem letzten Abend des aktiven Plans"
+3. Ist der Tag nicht der Auslösetag, entsteht für diesen Haushalt nichts
+4. Ist er es, holt der Use Case den Bestand (Rezepte, Hausregeln, aktiver
+   Plan) und erzeugt über den Port PlanningModel einen Vorschlag für die
+   sieben folgenden Abende
+5. Der Use Case prüft den Vorschlag gegen die zum Erzeugungszeitpunkt
+   geltenden Hausregeln — deterministisch, ohne Modellaufruf
+6. Bei Verstoß: der Use Case bessert über denselben Port nach, höchstens
+   dreimal
+7. Der Entwurf wird gespeichert; die Freigabe ist eine Handlung eines
+   Menschen
+```
+
+**Fehlerisolierung je Haushalt:** ein fehlgeschlagener Haushalt stoppt den
+Lauf nicht. Liefert das Modell nichts Verwertbares, entsteht **kein Entwurf** —
+kein leerer, kein halber — und der **aktive Plan bleibt unverändert**.
+
+**Der Modellaufruf liegt außerhalb der schreibenden Transaktion.** Der
+Vorschlag entsteht zuerst (eigener, langer Zeitrahmen, eigener HTTP-Timeout),
+gespeichert wird danach in **einer** Transaktion. Ein abgebrochener Import
+oder Entwurf hinterlässt **keinen** Teilzustand.
+
+**Die Interaktion mit dem Modell ist ein Vorschlag, keine Festlegung.** Das
+Modell kennt keine Hausregel und keine Freigabe; die Anwendung bewertet
+seinen Vorschlag selbst und entscheidet, ob ein Entwurf gespeichert wird.
+
+### Der Rezeptimport (Essensplanung)
+
+```text
+1. Das Mitglied gibt eine Quell-URL ein
+2. Der Use Case ruft über den Port RecipeSourceFeed den Rohtext der Quelle
+3. Der Use Case lässt über den Port PlanningModel die Angaben vorschlagen
+   (Zutaten, Mengen, Zeiten, Abteilungen, Preise, Hinweise)
+4. Der Use Case prüft das Ergebnis auf Vollständigkeit der Pflichtangaben
+   und legt den Vorschlag dem Mitglied zur Bestätigung vor
+5. Nur bestätigte Angaben werden gespeichert — in einer Transaktion
+```
+
+**Der Import ist ein Ganzes:** ein Rezept entsteht vollständig oder gar
+nicht. Schlägt der Abruf oder die Deutung fehl, wird **nichts** gespeichert,
+die Eingabe bleibt erhalten, und die Oberfläche nennt **allgemein** den Grund
+— der konkrete Fehler (Quelltext, Modellantwort) wird **protokolliert**, nicht
+angezeigt.
+
 ## Ausgehende Adapter
 
 | Art | Beispiel | Muster |
@@ -134,6 +188,8 @@ nur Egress (ADR 0007, O1).
 | **HTTP** | `NextcloudUserDirectory`, `IcsWasteCalendarFeed` | `RestClient` mit Timeout; Fehler → Fachfehler |
 | **Fremdbibliothek** | `ical4j` in `IcsWasteCalendarFeed` | Bibliothek endet an der Adaptergrenze, der Port bleibt bibliotheksfrei (ADR 0006) |
 | **Nachrichtenkanal** | `TelegramBotAdapter` + `TelegramApiClient` | Bot-API endet an der Adaptergrenze, der Port bleibt protokollfrei (ADR 0007) |
+| **Sprachmodell** | `PlanningModelAdapter` | OpenAI-kompatibler Endpunkt; Anbieter- und Protokollkenntnis endet an der Adaptergrenze, der Port bleibt anbieterfrei (ADR 0008) |
+| **Rezeptquelle** | `RecipeSourceFeedAdapter` | Abruf einer Quell-URL; liefert Rohtext, kein Formatwissen in der Anwendung (ADR 0008) |
 
 ## Zugriff zwischen Kontexten
 

@@ -224,6 +224,16 @@ und ein grüner Lauf bedeutet dann nichts.
   `reload()` setzt den Fehlerzustand **nicht** zurück — bei gleicher URL
   bleibt der alte Stream; die Fehlermeldung blendet man über einen laufenden
   Versuch aus (`!isLoading()`), nicht über einen gelöschten Fehler.
+- **`error()` liefert `undefined`, wenn kein Fehler vorliegt.** Der Fehlertest
+  lautet deshalb `error() != null` (locker) — **nicht** `error() !== null`.
+  Der strenge Vergleich ist bei `undefined` **wahr**: die Seite hält die
+  geladenen Daten für einen Fehler und zeigt „konnte nicht geladen werden",
+  obwohl das Backend die Daten geliefert hat. Das gilt für **jeden** Resource
+  (`httpResource`) und für jede Stelle, die den Fehlerzustand prüft — auch in
+  den Computeds der Data-Services. Beweis ist ein Test mit der **echten**
+  Datenquelle: 200 mit Daten muss die Liste zeigen, 500 den Fehlerzustand.
+  Ein Test mit einem Attrappen-Data-Service findet den Fehler nicht — dort ist
+  `error()` per Attrappe `null` und der Vergleich unauffällig.
 - **Feature-Service in der Route providen**, sonst lebt der Zustand in der
   App und überlebt das Verlassen des Features.
 - **`shared` ist kein Ablageort.** „Wird vielleicht später gebraucht" heißt

@@ -62,6 +62,24 @@ class SecurityConfigWithoutIssuerTest {
     @MockitoBean
     private de.householdmanager.application.port.in.TelegramChatUseCase telegramChatUseCase;
 
+    @MockitoBean
+    private de.householdmanager.application.port.in.RecipeUseCase recipeUseCase;
+
+    @MockitoBean
+    private de.householdmanager.application.port.in.HouseholdRuleUseCase householdRuleUseCase;
+
+    @MockitoBean
+    private de.householdmanager.application.port.in.MealPlanUseCase mealPlanUseCase;
+
+    @MockitoBean
+    private de.householdmanager.application.port.in.ShoppingListUseCase shoppingListUseCase;
+
+    @MockitoBean
+    private de.householdmanager.application.port.in.PantryUseCase pantryUseCase;
+
+    @MockitoBean
+    private de.householdmanager.application.port.in.PlanningStatisticsUseCase planningStatisticsUseCase;
+
     @Test
     void noJwtDecoder_isCreated() {
         assertThat(context.getBeanNamesForType(JwtDecoder.class)).isEmpty();

@@ -150,6 +150,7 @@ Nextcloud ist der Identity Provider **und** das Nutzerverzeichnis.
 | Backend | Resource Server, **kein Client-Secret** |
 | Client-Bindung | `nextcloud.oidc.client-id` — sonst passt ein Token jedes anderen Clients desselben Issuers |
 | Frontend | `angular-oauth2-oidc`, Code-Flow, **public** Client |
+| Token-Endpunkt | **eigener Origin** `/oidc/token` (nginx reicht an den Provider weiter) — der Provider antwortet ohne CORS-Kopfzeilen, ein POST dorthin scheitert im Browser. Nach **jedem** Discovery-Laden neu setzen (`app.config.ts`) |
 | Konfiguration | `.env` (Properties, in `.gitignore`) — **niemals** Secrets committen, `.env.example` ist die Vorlage |
 | Nutzerverzeichnis | Nextcloud OCS-API, Service-User + App-Password |
 

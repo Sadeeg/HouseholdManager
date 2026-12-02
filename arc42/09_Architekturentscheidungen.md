@@ -13,6 +13,7 @@ Entscheidung — **keine** Dublette.
 | [0005](../docs/adr/0005-taeglicher-serverlauf-fuer-externe-quellen.md) | Täglicher Serverlauf für externe Terminquellen | angenommen | 2026-10-31 | Scheduler als eingehender Adapter in derselben Anwendung (03:00 Europe/Berlin); geplanter und sofortiger Lauf teilen einen Use Case; Fehler je Haushalt isoliert |
 | [0006](../docs/adr/0006-ical4j-fuer-die-ics-auswertung.md) | ICS-Auswertung mit iCalendar-Bibliothek (ical4j) | angenommen | 2026-10-31 | `org.mnode.ical4j:ical4j` 4.4.0 ausschließlich im ausgehenden Adapter; der Port bleibt bibliotheksfrei; Formatfehler ≠ Leerfall |
 | [0007](../docs/adr/0007-telegram-benachrichtigung-als-eigener-kontext.md) | Telegram-Benachrichtigung als eigener Fach-Kontext | **angenommen** | 2026-11-01 | Kontext „Benachrichtigung" mit eigenem Fachmodell, Tabellen und Ports; liest die Termine über den In-Port des Müllkalender-Kontexts; Telegram-Transport nur als Adapter; Long-Poll statt Webhook; 18:00-Uhr-Lauf und stündlicher Wiederholungslauf als eingehende Adapter |
+| [0008](../docs/adr/0008-essensplanung-als-eigener-fachkontext.md) | Essensplanung als eigener Fach-Kontext | **angenommen** | 2026-11-30 | Kontext „Essensplanung" mit eigenem Fachmodell, Tabellen und Ports; Sprachmodell und Rezeptquelle nur über ausgehende Ports (Vorschlag, keine Entscheidung); Hausregel-Prüfung deterministisch in der Anwendung; externer Aufruf nie in der schreibenden Transaktion; Planerzeugungs-Lauf als eingehender Adapter (Cron) |
 
 ## Weitere Entscheidungen (ohne ADR, bewusst)
 

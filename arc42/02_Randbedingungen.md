@@ -40,5 +40,6 @@
 | CI vorhanden | Gates laufen in GitHub Actions bei jedem PR (`.github/workflows/ci.yml`) — zusätzlich lokal |
 | Noch kein E2E-Setup (Playwright) | Journeys werden über Backend-Integrationstests abgedeckt |
 | `ddl-auto: validate` | Schema-Änderungen brauchen zwingend eine Flyway-Migration |
+| Sprachmodell-Anbindung | **Offen** — vorhandener `RestClient` gegen ein OpenAI-kompatibles Protokoll oder SDK des Anbieters; Endpunkt und Zugangsdaten aus der Umgebung (ADR 0008, O1) |
 
 > **Offen:** CI-Pipeline, Authentifizierungskonzept, E2E-Strategie.

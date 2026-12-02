@@ -25,6 +25,11 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/householdmanager
       DB_USER: household
       DB_PASSWORD: household
+      # Der Docker-Bridge hat auf vielen Hosts **keine IPv6-Route**. Die JVM
+      # löst dann zuerst eine IPv6-Adresse auf und verbindet ins Leere —
+      # der Abruf der Rezeptquelle schlägt sofort fehl (503). IPv4 zuerst
+      # löst das. Der Wert ist eine JVM-Option, keine Anwendungseinstellung.
+      JAVA_TOOL_OPTIONS: -Djava.net.preferIPv4Stack=true
     # Die lokale Konfiguration (Secrets) wird nicht ins Image kopiert,
     # sondern read-only eingebunden. Fehlt die Datei, startet der Container
     # ohne Authentifizierung (siehe Backend-Log).
