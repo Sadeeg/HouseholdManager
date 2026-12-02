@@ -1,8 +1,8 @@
 import { httpResource } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
+import { ActivatedRouteSnapshot, NavigationEnd, Router } from '@angular/router';
+import { filter, firstValueFrom, map, startWith } from 'rxjs';
 
 import { WorkspaceService } from '../../../core/workspace/workspace-service';
 import { Recipe, RecipeNote } from '../model/recipe.model';
@@ -13,23 +13,40 @@ import { RecipeApi } from './recipe-api';
  *
  * Route-scoped (siehe `routes.ts`): der Zustand lebt nur, solange die
  * Rezeptseite aktiv ist. Die Kennung steht in der Route — der Service liest
- * sie aus den Routenparametern, damit die Seite sie nicht doppelt hält.
+ * sie aus dem Router-Zustand, damit die Seite sie nicht doppelt hält.
  */
 @Injectable()
 export class RecipeDetailData {
   private readonly recipeApi = inject(RecipeApi);
   private readonly workspace = inject(WorkspaceService);
-  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
 
   readonly householdId = computed(() => this.workspace.currentHouseholdId());
 
-  private readonly params = toSignal(this.route.paramMap, {
-    initialValue: this.route.snapshot.paramMap,
-  });
+  /**
+   * Der Wert des Route-Parameters `recipeId` — null, wenn die aktive Route
+   * ihn nicht trägt.
+   *
+   * Warum der Router-Zustand statt `ActivatedRoute`: Der route-scoped Provider
+   * der Route liegt **unterhalb** des Outlet-Injektoren. `ActivatedRoute` ist
+   * aber nur dort — und in der Root-Route — an eine Route gebunden. Der
+   * Provider sah deshalb die **Root**-Route ohne Parameter: die Kennung blieb
+   * `null`, die URL der Ressource `undefined`, der `httpResource` blieb
+   * untätig und die Seite zeigte gar nichts (Issue #38). Der Router-Zustand
+   * kennt die Route mit dem Parameter; er wird nach jeder Navigation neu
+   * gelesen.
+   */
+  private readonly recipeIdParam = toSignal(
+    this.router.events.pipe(
+      filter((event): event is NavigationEnd => event instanceof NavigationEnd),
+      startWith(null),
+      map(() => recipeIdOf(this.router.routerState.snapshot.root)),
+    ),
+  );
 
   /** Die Kennung des gezeigten Rezepts — null, wenn die Route sie nicht nennt. */
   readonly recipeId = computed(() => {
-    const raw = this.params().get('recipeId');
+    const raw = this.recipeIdParam();
     const parsed = raw === null ? Number.NaN : Number(raw);
     return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
   });
@@ -88,4 +105,30 @@ export class RecipeDetailData {
     }
     return recipeId;
   }
+}
+
+/**
+ * Der Wert des Parameters `recipeId` der aktiven Route — null, wenn keine
+ * Route ihn trägt.
+ */
+function recipeIdOf(root: ActivatedRouteSnapshot): string | null {
+  const route = routeWithParam(root, 'recipeId');
+  return route === null ? null : route.paramMap.get('recipeId');
+}
+
+/** Die Route, die den Parameter trägt — null, wenn keine Route ihn trägt. */
+function routeWithParam(
+  route: ActivatedRouteSnapshot,
+  param: string,
+): ActivatedRouteSnapshot | null {
+  if (route.paramMap.has(param)) {
+    return route;
+  }
+  for (const child of route.children) {
+    const found = routeWithParam(child, param);
+    if (found !== null) {
+      return found;
+    }
+  }
+  return null;
 }
