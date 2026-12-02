@@ -42,6 +42,64 @@ Lehren als Regeln überführen.
   sie nachzusehen ist. Ein Use Case, der Tabelle und Statuswert nennt, ist in
   den Adapter durchgerutscht.
 
+### 1.3 Der ausgefallene Abend brach die geschlossene Folge
+
+- **Symptom:** Nach dem Überspringen eines Abends hatte der Plan **6** Abende
+  statt 7, und das Gericht des letzten Abends war verschwunden. Der Adapter
+  meldete „Die Kennungen der Abende müssen eindeutig sein", weil dieselbe
+  Abendkennung zweimal vergeben wurde.
+- **Ursache:** Die Semantik war nicht festgelegt: entweder bleibt der
+  ausgefallene Abend leer und alle übrigen behalten ihren Abend (dann trägt
+  der **letzte** Abend kein Gericht — ein Gericht geht verloren), oder die
+  Gerichte **rücken** nach (dann wandert die Zeile des ausgefallenen Abends
+  auf den letzten).
+- **Nachbesserung:** Der Plan ist eine **geschlossene Folge**: das Gericht des
+  ausgefallenen Abends **entfällt**, die Gerichte der folgenden Abende rücken
+  **eine Position nach vorn**, der **letzte Abend bleibt leer**. Jede Zeile
+  behält ihre Kennung — die Zeile des ausgefallenen Abends wandert auf den
+  letzten Abend und trägt dort kein Rezept. Der Adapter weist doppelte
+  Kennungen zusätzlich zurück.
+- **Lehre:** Eine **Änderung an einer geordneten Liste** braucht eine
+  ausformulierte Semantik: was verfällt, was rückt nach, was bleibt leer und
+  was bleibt an seinem Platz. Ohne diese Festlegung entstehen Korrekturen, die
+  zwar „symmetrisch" aussehen, aber ein Element verschwinden lassen. Der Test
+  muss die **Anzahl** der Elemente **und** die **Verschiebung** prüfen — nicht
+  nur, dass ein Element leer ist.
+
+### 1.4 Der Vorschlag war nicht korrigierbar
+
+- **Symptom:** Der Importvorschlag des Modells wurde angezeigt, die Zutaten
+  waren aber unveränderlich. Wer einen Vorschlag bestätigte, übernahm
+  ungeprüft die Werte des Modells — auch falsche Mengen oder Preise.
+- **Ursache:** Das Component war als reine Anzeige gebaut: der Vorschlag ging
+  als Eingabe hinein, der bestätigte Auftrag ging ohne Korrektur heraus.
+- **Nachbesserung:** Je Zutat sind **Menge, Einheit, Abteilung und Preis**
+  korrigierbar. Eine **leere Angabe bedeutet „unverändert"** und übernimmt den
+  Wert des Vorschlags; eine unzulässige Zahl sperrt das Freigeben. Der
+  Backend-Test `saveRecipe_savesTheConfirmedValuesInsteadOfTheProposal`
+  belegt, dass die **bestätigten** Werte gespeichert werden — nicht die des
+  Vorschlags.
+- **Lehre:** Ein **Vorschlag** und eine **Bestätigung** sind zwei
+  verschiedene Dinge. Wer einen Vorschlag anbietet, muss ihn auch **korrigierbar**
+  machen — sonst ist die Bestätigung eine formality. Und: der Backend-Test
+  gehört auf die **abweichenden** Werte, sonst prüft er nur den
+  Durchreichungsfall.
+
+### 1.5 Die Vorratskorrektur hatte keinen UI-Einstieg
+
+- **Symptom:** Das Backend kannte die Korrektur (`PUT /pantry/stocks/{id}`), die
+  Oberfläche bot sie aber nirgends an. Die Funktion war vorhanden und
+  unerreichbar.
+- **Ursache:** Die Korrektur war nur im Datenweg umgesetzt — im UI fehlte der
+  Eingang.
+- **Nachbesserung:** Je Bestandsartikel gibt es ein Feld „Sollmenge" und die
+  Aktion „Bestand korrigieren". Die Sollmenge **ersetzt** den Bestand; eine
+  negative Menge wird abgelehnt.
+- **Lehre:** Eine Fähigkeit gilt erst als vorhanden, wenn sie **von der
+  Oberfläche aus erreichbar** ist. Beim Review jedes Mal die Frage stellen:
+  „Wo klickt der Nutzer das an?" — ein vorhandener Endpunkt ist kein
+  UI-Einstieg.
+
 ---
 
 ## 2. Lehren ohne Fehler (Vorkehrungen)
@@ -111,6 +169,36 @@ Lehren als Regeln überführen.
 - **Lehre:** Der Import ist **zweistufig** (Vorschlag → Bestätigung), und
   genau das macht die Transaktionsgrenze sauber: der Vorschlag braucht keine
   schreibende Transaktion, die Bestätigung schon.
+
+### 2.7 `type="number"` verwirft eine unzulässige Eingabe still
+
+- **Befund:** Das Feld „Sollmenge" im Vorrat war `type="number"`. Der Browser
+  (und jsdom) verwerfen eine Eingabe wie „viel" **ohne** Fehlermeldung — das
+  Feld bleibt leer. Die Validierung „Die Sollmenge ist keine Zahl." war damit
+  **unerreichbar**: der Test schlug fehl, weil der Zustand nie eintrat.
+- **Nachbesserung:** Das Feld ist ein **Textfeld** mit `inputmode="decimal"`.
+  Die Zahl wird in der Komponente gelesen (Komma als Dezimaltrenner), und
+  eine unzulässige Eingabe erzeugt einen sichtbaren Fehler.
+- **Lehre:** `type="number"` ist **kein** Validierungswerkzeug, sondern eine
+  Eingabebeschränkung des Browsers. Wer eine **eigene** Fehlermeldung will,
+  braucht ein Textfeld — sonst prüft der Test einen Zustand, den der Browser
+  nie herstellt. Das gilt für jede Zahleneingabe mit eigener Meldung.
+
+### 2.8 Die Verschiebung gehört in die Anwendung, nicht in den Adapter
+
+- **Befund:** Die Verschiebung der Gerichte nach einem ausgefallenen Abend
+  musste an zwei Stellen stimmen: in der Anwendung (der Plan wird neu
+  geschrieben) und im Adapter (die Zeilen werden gespeichert). Ein
+  abweichender Adapter hätte die Folge wieder zerlegt.
+- **Nachbesserung:** Der Adapter speichert, was die Anwendung vorgibt — und
+  weist **doppelte Kennungen** zurück, statt die Folge selbst zu verschieben.
+  Die Anwendung setzt die **Invariante** (sieben Abende, ein leerer, kein
+  Gerichtverlust).
+- **Lehre:** Der Adapter **liefert die Daten der Quelle**; die **Anwendung
+  setzt die Invariante**. Ein Guard im Adapter ist die richtige Antwort auf
+  „diese Daten darf es nicht geben" — die **Verschiebung** aber gehört in
+  den Use Case. Der Guard ist damit kein Ersatz für die Semantik, sondern
+  ihre Absicherung.
 
 ---
 
